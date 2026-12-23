@@ -61,6 +61,7 @@ add_action('rest_api_init', static function (): void {
                 'orders' => array_map('intval', $ids),
                 'attempts' => (int) $GLOBALS['wpdb']->get_var("SELECT COUNT(*) FROM {$GLOBALS['wpdb']->options} WHERE option_name LIKE 'tresen_attempt_%'"),
                 'stripe' => get_option('tresen_fixture_stripe'),
+                'intent' => isset($body['intentOf']) ? wc_get_order($body['intentOf'])->get_meta('_stripe_intent_id') : '',
             ];
         },
     ]);

@@ -66,6 +66,7 @@ namespace {
         public static bool $settled = false;
         /** The status that a webhook sets while the request waits for the lock. */
         public static ?string $webhook = null;
+        public static bool $deleted = false;
         public static ?string $intent = 'pi_1';
         public static int $unlocked = 0;
 
@@ -74,6 +75,9 @@ namespace {
         public function unlock_order_payment(WC_Order $order): void { self::$unlocked++; }
         public function get_uncached_order(WC_Order $order): ?WC_Order
         {
+            if (self::$deleted) {
+                Fake::$orders = [];
+            }
             $current = Fake::$orders[$order->get_id()] ?? null;
             self::$webhook === null || $current->update_status(self::$webhook);
             return $current;

@@ -400,6 +400,30 @@ describe('3D Secure', () => {
     expect(await attempt()).toMatchObject({ ref })
   })
 
+  it('asks again if another request holds the payment', async () => {
+    const { submit, server } = secure()
+    let question = 0
+    server.routes['POST /tresen/order/confirm'] = () =>
+      question++ === 0 ? failure('tresen_payment_unclear', 503) : answer(server.order = paid)
+    expect(await submit(card)).toMatchObject({ ok: true, value: { state: 'paid' } })
+    expect(server.gatewayCalls).toEqual(['confirm', 'confirm'])
+  })
+
+  it('confirms the payment on a page without the session', async () => {
+    const { checkout, storage } = secure()
+    expect(await finished(checkout.verify(ref))).toMatchObject({ ok: true, value: { state: 'paid' } })
+    expect(await storage.read()).not.toBeNull()
+  })
+
+  it('lets the customer stop a failed order with an unclear payment', async () => {
+    const { submit, server, checkout, attempt } = secure()
+    server.order = { ...waiting, status: 'failed' }
+    server.routes['POST /tresen/order/confirm'] = () => failure('tresen_payment_unclear', 503)
+    expect(await submit(card)).toMatchObject({ value: { state: 'unknown' } })
+    expect(await finished(checkout.cancel())).toMatchObject({ ok: true, value: { state: 'cancelled' } })
+    expect(await attempt()).toBeUndefined()
+  })
+
   it('ends the session if the shop must capture the payment', async () => {
     const { submit, storage, server } = secure()
     server.order = { ...waiting, status: 'on-hold', needs_payment: false }

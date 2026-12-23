@@ -140,30 +140,34 @@ export function createCheckout(
   async function poll(ref: OrderRef, gateway?: string, stop = false): Promise<Result<{ outcome: Outcome; untouched: boolean }>> {
     enter('verifying')
     let outcome: Outcome = { state: 'unknown', orderId: ref.id }
-    const canCharge = gateway !== undefined && !isChargeless(gateway)
     let untouched = true
     let gone: Extract<Result<never>, { ok: false }> | null = null
     let answers = 0
     let next = orders.read
     for (const milliseconds of WAITS_MS) {
       if (milliseconds > 0) await wait(milliseconds)
-      const order = await next(ref)
+      const ask = next
       next = orders.read
+      const order = await ask(ref)
       if (!order.ok) {
         if (order.error.kind === 'invalid-reference') {
           if (gateway === undefined) return order
           gone = order
         } else answers += 1
         untouched = false
+        // Another request can hold the payment for a moment.
+        if (order.error.code === 'tresen_payment_unclear') next = ask
         continue
       }
       answers += 1
       outcome = interpretOrder(order.value, gateway)
       untouched &&= isUntouched(order.value)
+      const canCharge = !isChargeless(order.value.gateway)
       // After a timeout, an order can look unpaid although the payment provider has the money.
       if (outcome.state === 'failed' && canCharge) {
         const confirmed = await orders.confirm(ref)
         outcome = confirmed.ok ? interpretOrder(confirmed.value, gateway) : { state: 'unknown', orderId: ref.id }
+        if (!confirmed.ok && stop) next = orders.cancel
       }
       if (isFinal(outcome)) break
       if (outcome.state === 'pending' && canCharge && milliseconds < 2_000) next = stop ? orders.cancel : orders.confirm

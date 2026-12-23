@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { stripeCard, type StripeActions } from '../../packages/core/src/payments/stripe.ts'
-import { control, filled, fixture, fixtureState, isCheckout, value } from './shop.ts'
+import { control, filled, fixture, fixtureState, isCheckout, value, visitor } from './shop.ts'
 
 const { stripe: mode } = await fixtureState()
 
@@ -64,6 +64,13 @@ describe(`Stripe card (${mode})`, () => {
     const { submit, cart } = await filled(fixture.tea, 2, card('pm_card_visa').payment)
     expect(value(await submit()).state).toBe('on-hold')
     expect(value(await cart.get()).items).toEqual([])
+  })
+
+  it.runIf(mode === 'fake')('confirms the payment in a browser that lost the session', async () => {
+    const { attempt } = await interrupted()
+    const intent = (await fixtureState({ intentOf: attempt.ref!.id })).intent
+    await control({ authenticated: intent })
+    expect(value(await visitor().checkout.verify(attempt.ref!)).state).toBe('paid')
   })
 
   it('does not touch an order that another request works on', async () => {

@@ -35,7 +35,9 @@ function register_stripe(): void
 function confirm_payment(WC_Order $order): bool
 {
     return with_payment_lock($order, ['pending', 'failed'], static function (WC_Order $order, string $intent_id): void {
-        settle_intent($order, stripe_intent($intent_id));
+        $intent = stripe_intent($intent_id);
+        settle_intent($order, $intent);
+        require_clear_result($order, $intent);
     });
 }
 
@@ -45,7 +47,7 @@ function confirm_payment(WC_Order $order): bool
  */
 function cancel_payment(WC_Order $order): bool
 {
-    return with_payment_lock($order, ['pending'], static function (WC_Order $order, string $intent_id): void {
+    return with_payment_lock($order, ['pending', 'failed'], static function (WC_Order $order, string $intent_id): void {
         if (settle_intent($order, stripe_intent($intent_id))) {
             return;
         }
@@ -59,7 +61,16 @@ function cancel_payment(WC_Order $order): bool
             return;
         }
         settle_intent($order, $intent);
+        require_clear_result($order, $intent);
     });
+}
+
+/** A failed order opens the cart again, so it must not hide a payment that can still succeed. */
+function require_clear_result(WC_Order $order, object $intent): void
+{
+    if ($order->has_status('failed') && !in_array($intent->status, ['requires_payment_method', 'canceled'], true)) {
+        throw new RuntimeException('The order failed, but Stripe can still have the money.');
+    }
 }
 
 /**
@@ -68,7 +79,8 @@ function cancel_payment(WC_Order $order): bool
  *
  * @param list<string> $statuses The task runs only for an order with one of these.
  * @param callable(WC_Order, string): void $task
- * @return bool False if nobody could ask Stripe, so the status of the order proves nothing.
+ * @return bool False if Stripe gave no clear answer. An order without a saved payment returns true,
+ *              because there is nothing to ask for.
  */
 function with_payment_lock(WC_Order $order, array $statuses, callable $task): bool
 {

@@ -26,6 +26,7 @@ final class StripeTest extends TestCase
         WC_Stripe_Order_Helper::$locked = WC_Stripe_Order_Helper::$settled = false;
         WC_Stripe_Order_Helper::$intent = 'pi_1';
         WC_Stripe_Order_Helper::$webhook = null;
+        WC_Stripe_Order_Helper::$deleted = false;
         WC_Stripe_Order_Helper::$unlocked = 0;
         Fake::$orders[7] = new WC_Order(status: 'pending', gateway: 'stripe');
         register_stripe();
@@ -110,12 +111,44 @@ final class StripeTest extends TestCase
         self::assertSame(['GET payment_intents/pi_1'], WC_Stripe_API::$requests);
     }
 
-    public function test_corrects_a_failed_order_but_never_cancels_it(): void
+    #[DataProvider('failedOrders')]
+    public function test_does_not_trust_a_failed_order(string $intent, int $code, string $status): void
     {
-        $this->stripe('succeeded');
+        $this->stripe($intent);
         Fake::$orders[7]->update_status('failed');
-        self::assertSame('failed', $this->call('cancel')->data['status']);
-        self::assertSame('processing', $this->call('confirm')->data['status']);
+        self::assertSame($code, $this->call('confirm')->status);
+        self::assertSame($status, Fake::$orders[7]->get_status());
+    }
+
+    public static function failedOrders(): iterable
+    {
+        yield 'declined' => ['requires_payment_method', 200, 'failed'];
+        yield 'canceled' => ['canceled', 200, 'failed'];
+        yield 'paid' => ['succeeded', 200, 'processing'];
+        yield 'dialog still open' => ['requires_action', 503, 'failed'];
+        yield 'still running' => ['processing', 503, 'failed'];
+    }
+
+    public function test_ends_the_open_payment_of_a_failed_order(): void
+    {
+        Fake::$orders[7]->update_status('failed');
+        $this->stripe('requires_action');
+        $this->stripe('canceled', 'POST payment_intents/pi_1/cancel');
+        self::assertSame('cancelled', $this->call('cancel')->data['status']);
+    }
+
+    public function test_does_not_hide_a_payment_that_stripe_cannot_cancel(): void
+    {
+        Fake::$orders[7]->update_status('failed');
+        $this->stripe('processing');
+        WC_Stripe_API::$answers['POST payment_intents/pi_1/cancel'] = (object) ['error' => (object) []];
+        self::assertSame(503, $this->call('cancel')->status);
+    }
+
+    public function test_answers_404_if_the_order_disappears_meanwhile(): void
+    {
+        WC_Stripe_Order_Helper::$deleted = true;
+        self::assertSame(404, $this->call('confirm')->status);
     }
 
     public function test_never_cancels_an_order_without_a_saved_payment(): void

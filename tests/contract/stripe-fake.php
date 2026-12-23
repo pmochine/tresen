@@ -13,6 +13,9 @@ add_filter('pre_http_request', static function (mixed $response, array $argument
     $path = strtok(substr($url, strlen($prefix)), '?');
     $body = is_array($arguments['body'] ?? null) ? $arguments['body'] : [];
     [$status, $answer] = tresen_fake_stripe($arguments['method'] ?? 'GET', $path, $body);
+    if (str_contains($url, 'expand[]=payment_method') && is_string($answer['payment_method'] ?? null)) {
+        $answer['payment_method'] = ['id' => $answer['payment_method'], 'object' => 'payment_method', 'type' => 'card', 'card' => tresen_fake_card(), 'customer' => null];
+    }
     return [
         'headers' => [], 'cookies' => [], 'filename' => null,
         'response' => ['code' => $status, 'message' => ''],
@@ -23,8 +26,6 @@ add_filter('pre_http_request', static function (mixed $response, array $argument
 /** @return array{int, array<string, mixed>} */
 function tresen_fake_stripe(string $method, string $path, array $body): array
 {
-    $log = get_option('tresen_fixture_stripe_log', []);
-    update_option('tresen_fixture_stripe_log', [...$log, "{$method} {$path}"], false);
     $intents = get_option('tresen_fixture_intents', []);
     $parts = explode('/', $path);
     $id = $parts[1] ?? '';

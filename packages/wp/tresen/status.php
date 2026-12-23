@@ -46,17 +46,16 @@ function order_response(WP_REST_Request $request, ?callable $action = null): WP_
     $body = $request->get_json_params();
     $id = is_array($body) ? ($body['id'] ?? null) : null;
     $order = is_int($id) ? find_order($id, $body['key'] ?? null) : null;
-
-    if ($order === null) {
-        return respond(404, ['code' => 'tresen_order_not_found', 'message' => 'No order matches this reference.']);
-    }
-    if ($action !== null) {
+    if ($order !== null && $action !== null) {
         if (!$action($order)) {
-            return respond(503, ['code' => 'tresen_payment_unclear', 'message' => 'The payment provider gave no answer.']);
+            return respond(503, ['code' => 'tresen_payment_unclear', 'message' => 'The payment provider gave no clear answer.']);
         }
-        $order = wc_get_order($order->get_id());
+        // The action changed the order, or somebody deleted it meanwhile.
+        $order = find_order($id, $body['key']);
     }
-    return respond(200, describe_order($order));
+    return $order === null
+        ? respond(404, ['code' => 'tresen_order_not_found', 'message' => 'No order matches this reference.'])
+        : respond(200, describe_order($order));
 }
 
 /** @return array<string, mixed> */

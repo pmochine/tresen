@@ -65,6 +65,7 @@ describe('parseContents', () => {
     expect(parseContents(cartBody({ a: 2 }))).toEqual({ ok: true, value: {
       items: [{ key: 'a', productId: 7, name: 'Tea', quantity: 2, total: { net: eur(1000), tax: eur(190) } }],
       coupons: ['spring'],
+      packages: [0],
       rates: [{ packageId: 0, id: 'flat_rate:1', name: 'Parcel', selected: true, cost: { net: eur(500), tax: eur(95) } }],
       needsShipping: true, needsPayment: true, gateways: ['bacs'], issues: [],
       subtotal: { net: eur(1000), tax: eur(190) }, discount: { net: eur(100), tax: eur(19) },

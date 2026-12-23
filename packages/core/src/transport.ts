@@ -35,9 +35,11 @@ export interface Requests {
   /**
    * Sends a write once. `onLate` receives a reply that arrives after the timeout.
    * Later requests wait for it, so it must not wait for another request.
+   * Another tab can replace the session at any time. `accepts` sees the session whose token
+   * this write uses. If it returns false, nothing is sent.
    */
   write<T>(
-    path: string, body: unknown, parse: Parse<T>, onLate?: LateHandler<T>,
+    path: string, body: unknown, parse: Parse<T>, onLate?: LateHandler<T>, accepts?: (session: Session) => boolean,
   ): Promise<WriteResult<T>>
 }
 
@@ -203,11 +205,12 @@ export function createTransport(options: TransportOptions): Transport {
 
   async function write<T>(
     hold: (until: Promise<unknown>) => void,
-    path: string, body: unknown, parse: Parse<T>, onLate?: LateHandler<T>,
+    path: string, body: unknown, parse: Parse<T>, onLate?: LateHandler<T>, accepts?: (session: Session) => boolean,
   ): Promise<WriteResult<T>> {
     assertPath(path)
     const session = await sessionForWrite()
     if (!session.ok) return { ...session, delivery: 'not-sent' }
+    if (accepts && !accepts(session.value)) return { ...fail('session', 'session-replaced'), delivery: 'not-sent' }
 
     const controller = new AbortController()
     const pending = exchange(path, session.value.token, controller.signal, { body })
@@ -225,7 +228,7 @@ export function createTransport(options: TransportOptions): Transport {
   return {
     run: (task) => enqueue((hold) => task({
       read,
-      write: (path, body, parse, onLate) => write(hold, path, body, parse, onLate),
+      write: (path, body, parse, onLate, accepts) => write(hold, path, body, parse, onLate, accepts),
     })),
   }
 }

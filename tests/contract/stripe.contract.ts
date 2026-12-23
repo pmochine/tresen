@@ -81,11 +81,40 @@ describe(`Stripe card (${mode})`, () => {
     expect(value(await checkout.cancel())?.state).toBe('cancelled')
   })
 
-  it('never cancels an order if the gateway saved no payment', async () => {
-    const { checkout, storage, order } = await interrupted()
-    await control({ forget: order })
-    expect(value(await checkout.cancel())?.state).toBe('pending')
-    expect((await storage.read())?.attempt).toBeDefined()
+  it('ends a payment that the gateway did not save', async () => {
+    const { checkout, storage, order, attempt } = await interrupted()
+    const { intent } = await fixtureState({ intentOf: order })
+    await control({ forget: order, quiet: attempt.id })
+    expect(value(await checkout.cancel())?.state).toBe('cancelled')
+    expect((await fixtureState({ intentOf: order })).intent).toBe(intent)
+    expect((await storage.read())?.attempt).toBeUndefined()
+  })
+
+  it.each(['recover', 'expire'])('finds the money after the connection to Stripe broke (%s)', async (way) => {
+    const before = await control()
+    const { submit, checkout, storage, cart } = await filled(fixture.tea, 2, card('pm_card_visa').payment)
+    await control({ fault: 'stripe-reply-lost' })
+    expect(value(await submit()).state).toBe('unknown')
+    const attempt = (await storage.read())?.attempt
+    if (!attempt?.ref) throw new Error('no open attempt')
+    expect(await cart.add(fixture.tea, 1)).toMatchObject({ ok: false, error: { code: 'attempt-open' } })
+    // WooCommerce must not cancel the order while nobody knows the result.
+    const state = await fixtureState({ fault: '', status: { id: attempt.ref.id, value: 'pending' }, expire: attempt.ref.id })
+    expect(state.expired).toBe(false)
+    const later = await fixtureState({ quiet: attempt.id, ...(way === 'expire' ? { expire: attempt.ref.id } : {}) })
+    if (way === 'expire') expect(later.expired).toBe(false)
+    expect(value(await checkout.recover())?.state).toBe('paid')
+    expect(await control()).toHaveLength(before.length + 1)
+  })
+
+  it('opens the cart if the payment never started', async () => {
+    const { submit, checkout, storage } = await filled(fixture.tea, 2, card('pm_card_visa').payment)
+    await control({ fault: 'before-payment' })
+    expect(value(await submit()).state).toBe('pending')
+    await control({ fault: '' })
+    expect(value(await checkout.cancel())?.state).toBe('cancelled')
+    expect((await storage.read())?.attempt).toBeUndefined()
+    expect(value(await submit()).state).toBe('paid')
   })
 
   it('does not cancel while the checkout request runs, but after its death', async () => {

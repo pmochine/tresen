@@ -45,6 +45,16 @@ add_action('rest_api_init', static function (): void {
                 $time = time() - ($body['dead'] ? 3600 : 0);
                 $wpdb->query("UPDATE {$wpdb->options} SET option_value = CONCAT('{$time}|started|', SUBSTRING_INDEX(option_value, '|', -1)) WHERE option_name = 'tresen_attempt_{$body['running']}'");
             }
+            if (isset($body['quiet'])) {
+                // The request of this attempt ended an hour ago.
+                global $wpdb;
+                $time = time() - 3600;
+                $wpdb->query("UPDATE {$wpdb->options} SET option_value = CONCAT('{$time}|', SUBSTRING_INDEX(option_value, '|', -2)) WHERE option_name = 'tresen_attempt_{$body['quiet']}'");
+            }
+            if (isset($body['expire'])) {
+                // The time in "Hold stock" ended for this order.
+                $body['expired'] = apply_filters('woocommerce_cancel_unpaid_order', true, wc_get_order($body['expire']));
+            }
             if (isset($body['forget'])) {
                 // The server stopped before the gateway saved the payment.
                 $order = wc_get_order($body['forget']);
@@ -61,6 +71,7 @@ add_action('rest_api_init', static function (): void {
                 'orders' => array_map('intval', $ids),
                 'attempts' => (int) $GLOBALS['wpdb']->get_var("SELECT COUNT(*) FROM {$GLOBALS['wpdb']->options} WHERE option_name LIKE 'tresen_attempt_%'"),
                 'stripe' => get_option('tresen_fixture_stripe'),
+                'expired' => $body['expired'] ?? null,
                 'intent' => isset($body['intentOf']) ? wc_get_order($body['intentOf'])->get_meta('_stripe_intent_id') : '',
             ];
         },
@@ -91,5 +102,18 @@ add_filter('woocommerce_order_hold_stock_minutes', static function (int $minutes
     }
     return $minutes;
 }, 10, 2);
+
+// Stripe does its work, but the answer never reaches WordPress.
+function tresen_fixture_lose_reply(mixed $response, array $arguments, string $url): mixed
+{
+    if (get_option('tresen_fixture_fault') !== 'stripe-reply-lost' || !is_array($response) || $arguments['method'] !== 'POST' || $url !== 'https://api.stripe.com/v1/payment_intents') {
+        return $response;
+    }
+    $lost = new WP_Error('http_request_failed', 'Operation timed out');
+    do_action('http_api_debug', $lost, 'response', 'Fixture', $arguments, $url);
+    return $lost;
+}
+add_filter('pre_http_request', 'tresen_fixture_lose_reply', 20, 3);
+add_filter('http_response', 'tresen_fixture_lose_reply', 20, 3);
 
 add_filter('pre_wp_mail', '__return_true');

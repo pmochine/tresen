@@ -133,7 +133,11 @@ export function createOrders(verificationApi: URL, fetch: typeof globalThis.fetc
   }
 
   return {
-    checkVersion: () => request('/version', parseVersion),
+    async checkVersion() {
+      const version = await request('/version', parseVersion)
+      return !version.ok && version.error.code === 'tresen_woocommerce_missing'
+        ? fail('protocol', 'woocommerce-missing', { status: 503 }) : version
+    },
     read: (ref) => order('/order', ref),
     confirm: (ref) => order('/order/confirm', ref, GATEWAY_TIMEOUT_MS),
     cancel: (ref) => order('/order/cancel', ref, GATEWAY_TIMEOUT_MS),

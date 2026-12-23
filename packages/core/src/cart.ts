@@ -34,6 +34,8 @@ export interface Cart {
   revision: string
   items: readonly CartItem[]
   coupons: readonly string[]
+  /** The parcels of this cart. A parcel without a rate cannot be shipped to the address. */
+  packages: readonly (number | string)[]
   rates: readonly ShippingRate[]
   needsShipping: boolean
   needsPayment: boolean
@@ -170,7 +172,9 @@ export function createCart(transport: Transport, sessions: SessionStore): { api:
       // Another tab can start its checkout after the first look.
       if (rotated.value.attempt) return attemptOpen()
     }
-    const result = await requests.write(path, body, parseContents)
+    const known = session.value?.id
+    const result = await requests.write(path, body, parseContents, undefined, (current) =>
+      !current.attempt && (known === undefined || current.id === known))
     if (!result.ok) return explain(result, session.value?.id)
     const cart = await adopt(result.value)
     return cart.ok ? cart : { ok: false, error: { ...cart.error, delivery: 'unknown' } }
@@ -194,6 +198,8 @@ export function createCart(transport: Transport, sessions: SessionStore): { api:
   /** Refreshes first, so an outdated page cannot overwrite a newer quantity. */
   const changeItem = (key: string, previous: number, path: string, body: unknown, unchanged = false) =>
     change(async (requests) => {
+      const session = await sessions.read()
+      if (session.ok && session.value?.attempt) return attemptOpen()
       const current = await load(requests)
       if (!current.ok) return { ok: false, error: { ...current.error, delivery: 'not-sent' } }
       const cart = current.value

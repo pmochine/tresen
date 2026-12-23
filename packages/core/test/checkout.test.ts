@@ -207,6 +207,7 @@ describe('submit', () => {
     ['an empty cart', (s) => { s.quantity = 0 }, 'cart-empty'],
     ['a problem in the cart', (s) => { s.cart = { errors: [{ code: 'x', message: 'Sold out' }] } }, 'cart-has-issues'],
     ['no shipping rate', (s) => { s.cart = { shipping_rates: [] } }, 'shipping-not-selected'],
+    ['a parcel without a rate', (s) => { s.cart = { shipping_rates: [...s.body().shipping_rates, { package_id: 1, shipping_rates: [] }] } }, 'shipping-not-selected'],
     ['no selected rate', (s) => { s.cart = { shipping_rates: [{ package_id: 0, shipping_rates: [{ ...currency, rate_id: 'f', name: 'P', selected: false, price: '0', taxes: '0' }] }] } }, 'shipping-not-selected'],
     ['a missing gateway', (s) => { s.cart = { payment_methods: ['card'] } }, 'gateway-unavailable'],
   ] satisfies [string, (server: ReturnType<typeof shop>['server']) => void, string][])(
@@ -249,6 +250,30 @@ describe('submit', () => {
     server.registers = false
     expect(await submit()).toMatchObject({ ok: false, error: { code: 'plugin-too-old', delivery: 'not-sent' } })
     expect(server.posts).toHaveLength(0)
+  })
+
+  it('orders nothing if WooCommerce is missing', async () => {
+    const { submit, server } = setup()
+    server.routes['GET /tresen/version'] = () => failure('tresen_woocommerce_missing', 503)
+    expect(await submit()).toMatchObject({ ok: false, error: { kind: 'protocol', code: 'woocommerce-missing', delivery: 'not-sent' } })
+    expect(server.posts).toHaveLength(0)
+  })
+
+  it('never sends the order with the cart of another session', async () => {
+    const { checkout, review, server, storage } = setup()
+    const reviewed = await review()
+    const { compareAndSet } = storage
+    storage.compareAndSet = async (previous, next) => {
+      const written = await compareAndSet(previous, next)
+      // Another tab replaces the session right after the reservation.
+      if (next?.attempt) await compareAndSet(next, { ...session, id: 'other' })
+      return written
+    }
+    expect(await finished(checkout.submit({ customer, payment: bankTransfer(), reviewed }))).toMatchObject({
+      ok: false, error: { code: 'session-replaced', delivery: 'not-sent' },
+    })
+    expect(server.posts).toHaveLength(0)
+    expect((await storage.read())?.id).toBe('other')
   })
 
   it('orders nothing if the payment cannot start', async () => {
@@ -523,6 +548,34 @@ describe('recover', () => {
     server.routes['POST /tresen/order'] = () => failure('tresen_order_not_found', 404)
     expect(await finished(checkout.recover())).toEqual({ ok: true, value: { state: 'check-email' } })
     expect(await attempt()).toBeUndefined()
+  })
+
+  it.each([
+    ['wrong', { state: 'finished', order: { id: 42, key: 'wc_order_right' } }], ['slow', { state: 'started', order: null }],
+  ])('stays locked if the order exists and the reference is %s', async (_name, known) => {
+    const { checkout, server, attempt } = setup(locked('card', true))
+    server.routes['POST /tresen/order'] = () => failure('tresen_order_not_found', 404)
+    server.known = known
+    expect(await finished(checkout.recover())).toEqual({ ok: true, value: { state: 'unknown', orderId: 42 } })
+    expect((await attempt())?.ref).toEqual(known.order ?? ref)
+  })
+
+  it('stays locked if a free order appears instead of a bank transfer', async () => {
+    const { checkout, server, attempt } = setup(locked('bacs', true))
+    server.order = { status: 'pending', gateway: '', needs_payment: true, has_payment_date: false }
+    expect(await finished(checkout.recover())).toEqual({ ok: true, value: { state: 'unknown', orderId: 42 } })
+    expect(await attempt()).toBeDefined()
+  })
+
+  it.each([0, 1, 2])('asks to end the payment although %i answers get lost', async (losses) => {
+    const { checkout, server } = setup(locked('card', true))
+    server.order = { status: 'pending', gateway: 'card', needs_payment: true, has_payment_date: false }
+    let question = 0
+    const answer = () => question++ < losses ? lost() : json({ id: 42, totals: { ...currency, total_price: '1500' }, extra: {}, ...server.order })
+    server.routes['POST /tresen/order'] = answer
+    server.routes['POST /tresen/order/cancel'] = answer
+    await finished(checkout.cancel())
+    expect(server.gatewayCalls).toContain('cancel')
   })
 
   it('stays locked if the plugin is missing', async () => {

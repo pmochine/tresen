@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tresen;
 
+use UnexpectedValueException;
 use WC_Order;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -80,12 +81,22 @@ function describe_order(WC_Order $order): array
         'has_payment_date' => $order->get_date_paid() !== null,
         // The Store API uses the same format for money.
         'totals' => [
-            'total_price' => (string) (int) round((float) $order->get_total() * 10 ** $decimals),
+            'total_price' => minor_units((string) $order->get_total(), $decimals),
             'currency_code' => $order->get_currency(),
             'currency_minor_unit' => $decimals,
         ],
         'extra' => (object) (is_array($extra) ? $extra : []),
     ];
+}
+
+/** Counts the cents of an amount like "19.99" without floating point numbers, because they lose cents. */
+function minor_units(string $amount, int $decimals): string
+{
+    if (preg_match('/^(\d+)(?:\.(\d+))?$/D', $amount, $parts) !== 1) {
+        throw new UnexpectedValueException('The order has no valid total.');
+    }
+    $fraction = str_pad($parts[2] ?? '', $decimals + 1, '0');
+    return (string) ((int) ($parts[1] . substr($fraction, 0, $decimals)) + ($fraction[$decimals] >= '5' ? 1 : 0));
 }
 
 /** @param array<string, mixed> $body */

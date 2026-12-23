@@ -53,6 +53,7 @@ class WC_Order
     public function update_meta_data(string $name, mixed $value): void { $this->meta[$name] = $value; }
     public function delete_meta_data(string $name): void { unset($this->meta[$name]); }
     public function get_date_paid(): ?object { return $this->date_paid; }
+    public function get_date_created(): DateTimeImmutable { return new DateTimeImmutable('@1000000'); }
     public function get_currency(): string { return 'EUR'; }
     public function get_payment_method(): string { return $this->gateway; }
     public function has_status(string|array $status): bool { return in_array($this->status, (array) $status, true); }
@@ -120,6 +121,9 @@ function do_action(string $hook, mixed ...$arguments): void
     }
 }
 
+/** @param array{status: int, body: string} $response */
+function wp_remote_retrieve_response_code(array $response): int { return $response['status']; }
+function wp_remote_retrieve_body(array $response): string { return $response['body']; }
 function is_wp_error(mixed $value): bool { return $value instanceof WP_Error; }
 
 /** @param array<string, mixed> $options */

@@ -256,16 +256,16 @@ The minimum WooCommerce version is **11.3.1**. Before submission, read the insta
 | Cart change during an open attempt | Reject it with `busy`. Send nothing. |
 | `idle → preparing` | Guard immediately. Snapshot the reviewed revision and total before awaiting anything. |
 | `preparing` | Validate input, update addresses and refresh. Check shipping and gateway availability. If revision, amount, currency or precision differs, require renewed confirmation. Prepare payment. |
-| `submitting` | Atomically reserve the matching revision with a unique attempt ID and gateway. If storage fails or another attempt exists, stop. Send one checkout POST. |
+| `submitting` | Atomically reserve the matching revision with a unique attempt ID and gateway. If storage fails or another attempt exists, stop. Send one checkout POST, but only with the token of the session that holds this attempt. |
 | The server has no order for the attempt | Release only the matching attempt. Return a structured error and enter `error`. |
-| Order reference received | Before verification, challenge or redirect, persist it alongside the shared attempt. |
+| Order reference received | Before verification, challenge or redirect, persist it alongside the shared attempt. If that fails, continue, because the stored attempt ID also leads to the order. |
 | `challenging` | Execute the validated action once. |
 | `verifying` | Poll the status endpoint within a fixed budget. Verify every challenge result. |
 | `declined`, or an error with a payable order | Ask Stripe to cancel the payment. Release the attempt only if Stripe confirms it. |
 | `completed` with a `pending` order | Ask Stripe for the result and finish the order. |
 | Other `pending` | Keep the lock and credentials. Offer `recover()` and `cancel()`. |
 | `unknown` | Keep the lock. Offer `recover()`. |
-| `check-email` | The shop deleted the order. End the matching attempt. Suggest checking the order email. Make no payment claim. |
+| `check-email` | The shop deleted the order, and the attempt registry confirms it. End the matching attempt. Suggest checking the order email. Make no payment claim. |
 | Verified terminal outcome | Return order ID and actual total with currency. After an accepted order, retire the session. After `failed` or `cancelled`, only release the attempt. |
 
 ### Totals and lost responses
@@ -282,7 +282,7 @@ The checkout request carries the attempt ID in the field `tresen_attempt`. The s
 | `started` without an order | The request still runs. Ask again, then return `unknown`. |
 | `missing` | WooCommerce placed an order, but it is gone. If the answer stays the same for seven seconds, return `check-email`. |
 
-If a request stays silent for two minutes, the server closes its ID. If that request continues later, it stops before the payment. If a request with an order stays silent for ten minutes, the server treats it as dead, so `cancel()` can ask Stripe to end its payment. No other elapsed time unlocks a cart. Never automatically retry checkout. On timeout, keep the late response handler. Match updates by attempt ID. Across devices or storage resets, browser coordination cannot guarantee exactly-once execution.
+If a request stays silent for two minutes and the shop asks for it, the server closes its ID. If that request continues later, it stops before the payment. Without a question the cart is still locked, so a late request is harmless. If a request with an order stays silent for ten minutes, the server treats it as dead, so `cancel()` can ask Stripe to end its payment. No other elapsed time unlocks a cart. Never automatically retry checkout. On timeout, keep the late response handler. Match updates by attempt ID. Across devices or storage resets, browser coordination cannot guarantee exactly-once execution.
 
 ### Recovery and verification
 
@@ -341,6 +341,18 @@ Each stage adds a required CI check. Keep earlier checks running. Package paths 
 
 Publish a tested gateway matrix. Keep selling and shipping countries independent. Delegate postal validation to the server. Before migration, require PayPal, wallet and operational parity. Replace superseded implementations completely.
 
-Known limit: if the connection between WordPress and Stripe times out, the Stripe gateway 11.3.0 marks the order as `failed` and saves no payment, although Stripe may have charged the card. Tresen cannot detect this. If the server stops between the payment and the note about it, the order stays `pending` without a payment ID. The same happens if the payment never started, because another request held the lock of the gateway. Then `cancel()` changes nothing, and the cart stays locked until somebody cancels the order. The merchant must search for the payment in Stripe first. WooCommerce can also cancel unpaid orders on its own after the time in "Hold stock", and the gateway does not refund a payment that it does not know. So this case can still lead to a second payment. A search in Stripe by the metadata of the order would close this gap.
+If the connection between WordPress and Stripe breaks during a payment, or if the server stops, the Stripe gateway 11.3.0 saves no payment, although Stripe may still charge the card. So Tresen marks every payment with a hash of the order key. If the order names no payment, or only a failed one, the plugin looks through the payments that Stripe lists since the order started. It uses the list and not the search of Stripe, because the search can be a minute late.
+
+- If Stripe has the money, the plugin finishes the order.
+- If a payment is still open, the plugin saves it in the order, so `cancel()` can end it.
+- If Stripe has no payment, `cancel()` cancels the order and the cart opens again.
+- If the answer of Stripe got lost, the plugin waits 60 seconds before it trusts the list. During this time it returns `503`.
+- If the list has more than 1,000 payments, or two payments are open, the plugin also returns `503`. Then the merchant must look at the order.
+
+WooCommerce cancels unpaid orders after the time in "Hold stock". The plugin asks Stripe first, and it keeps the order while the answer is not clear.
+
+In a Stripe sandbox, the list showed all of eight test payments before Stripe finished them. On December 23, 2026, each payment appeared at most 0.9 seconds after its request started. So an empty list after 60 seconds is strong evidence.
+
+Known limit: Stripe documents no upper limit for this delay. If a saved payment belongs to another Stripe account, the plugin returns `503` until the merchant looks at the order.
 
 If somebody cancels an order while the customer still confirms the payment, the gateway refunds the late payment. That needs working Stripe webhooks, and the filter `wc_stripe_auto_refund_cancelled_order` must not turn it off. Its duplicate protection covers only the same email address and cart.

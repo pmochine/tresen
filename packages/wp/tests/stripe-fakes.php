@@ -56,6 +56,7 @@ namespace {
         public static function request(array $body, string $path, string $method = 'POST'): object
         {
             self::$requests[] = "{$method} {$path}";
+            [$path] = explode('?', $path);
             return self::$answers["{$method} {$path}"] ?? throw new RuntimeException('offline');
         }
     }
@@ -84,6 +85,7 @@ namespace {
         }
         public function is_order_payment_settled(WC_Order $order): bool { return self::$settled; }
         public function get_stripe_intent_id(WC_Order $order): ?string { return self::$intent; }
+        public function add_payment_intent_to_order(string $intent, WC_Order $order): void { self::$intent = $intent; }
     }
 
     final class WC_Stripe

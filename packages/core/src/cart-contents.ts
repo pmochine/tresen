@@ -27,6 +27,11 @@ export const isQuantity = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value > 0
 export const isProductId = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0
 
+function packageId(shipment: Record<string, unknown>): number | string {
+  const { package_id: value } = shipment
+  return must<number | string>(Number.isSafeInteger(value) || typeof value === 'string', value)
+}
+
 function readContents(body: unknown): Contents {
   const cart = record(body)
   const totals = record(cart.totals)
@@ -46,6 +51,8 @@ function readContents(body: unknown): Contents {
   const total = money(totals, 'total_price')
   must(total.amount >= 0, total)
 
+  const shipments = list(cart.shipping_rates).map(record)
+
   return {
     // The server sends an empty array for an item whose product no longer exists.
     items: list(cart.items).filter((entry) => !(Array.isArray(entry) && entry.length === 0)).map((entry) => {
@@ -59,21 +66,17 @@ function readContents(body: unknown): Contents {
       }
     }),
     coupons: list(cart.coupons).map((entry) => id(record(entry).code)),
-    rates: list(cart.shipping_rates).flatMap((entry) => {
-      const shipment = record(entry)
-      const packageId = must<number | string>(
-        Number.isSafeInteger(shipment.package_id) || typeof shipment.package_id === 'string', shipment.package_id)
-      return list(shipment.shipping_rates).map((option) => {
-        const rate = record(option)
-        return {
-          packageId,
-          id: text(rate.rate_id),
-          name: text(rate.name),
-          selected: flag(rate.selected),
-          cost: amount(rate, 'price', 'taxes'),
-        }
-      })
-    }),
+    packages: shipments.map(packageId),
+    rates: shipments.flatMap((shipment) => list(shipment.shipping_rates).map((option) => {
+      const rate = record(option)
+      return {
+        packageId: packageId(shipment),
+        id: text(rate.rate_id),
+        name: text(rate.name),
+        selected: flag(rate.selected),
+        cost: amount(rate, 'price', 'taxes'),
+      }
+    })),
     needsShipping: flag(cart.needs_shipping),
     needsPayment: flag(cart.needs_payment),
     gateways: list(cart.payment_methods).map(id),

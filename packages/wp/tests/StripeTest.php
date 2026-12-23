@@ -9,7 +9,9 @@ use PHPUnit\Framework\TestCase;
 
 use function Tresen\attach_order;
 use function Tresen\claim_attempt;
+use function Tresen\finish_attempt;
 use function Tresen\register_stripe;
+use function Tresen\watch_stripe;
 
 #[RunTestsInSeparateProcesses]
 #[PreserveGlobalState(false)]
@@ -29,6 +31,7 @@ final class StripeTest extends TestCase
         WC_Stripe_Order_Helper::$deleted = false;
         WC_Stripe_Order_Helper::$unlocked = 0;
         Fake::$orders[7] = new WC_Order(status: 'pending', gateway: 'stripe');
+        $this->listed();
         register_stripe();
         do_action('rest_api_init');
     }
@@ -41,6 +44,17 @@ final class StripeTest extends TestCase
     private function stripe(string $status, string $request = 'GET payment_intents/pi_1'): void
     {
         WC_Stripe_API::$answers[$request] = (object) ['id' => 'pi_1', 'status' => $status];
+    }
+
+    /** The payments that Stripe lists for the order, by ID. */
+    private function listed(array $payments = [], bool $more = false, ?string $mark = null): void
+    {
+        $data = [];
+        foreach ($payments as $id => $status) {
+            $data[] = $payment = (object) ['id' => $id, 'status' => $status, 'metadata' => (object) ['tresen_order' => $mark ?? hash('sha256', 'wc_order_secret')]];
+            WC_Stripe_API::$answers["GET payment_intents/{$id}"] = $payment;
+        }
+        WC_Stripe_API::$answers['GET payment_intents'] = (object) ['data' => $data, 'has_more' => $more];
     }
 
     #[DataProvider('confirmations')]
@@ -151,11 +165,106 @@ final class StripeTest extends TestCase
         self::assertSame(404, $this->call('confirm')->status);
     }
 
-    public function test_never_cancels_an_order_without_a_saved_payment(): void
+    public function test_cancels_an_order_without_any_payment(): void
     {
         WC_Stripe_Order_Helper::$intent = null;
-        self::assertSame('pending', $this->call('cancel')->data['status']);
-        self::assertSame([], WC_Stripe_API::$requests);
+        $this->listed(['pi_other' => 'succeeded'], mark: 'another order');
+        self::assertSame('pending', $this->call('confirm')->data['status']);
+        self::assertSame('cancelled', $this->call('cancel')->data['status']);
+        self::assertSame('GET payment_intents?limit=100&created%5Bgte%5D=999400', WC_Stripe_API::$requests[0]);
+    }
+
+    #[DataProvider('lostPayments')]
+    public function test_finds_a_payment_that_the_gateway_did_not_save(?string $saved, array $listed, string $order, int $code, string $status): void
+    {
+        WC_Stripe_Order_Helper::$intent = $saved;
+        $this->stripe('requires_payment_method');
+        $this->listed($listed);
+        Fake::$orders[7]->update_status($order);
+        self::assertSame($code, $this->call('confirm')->status);
+        self::assertSame($status, Fake::$orders[7]->get_status());
+    }
+
+    public static function lostPayments(): iterable
+    {
+        yield 'paid after a timeout' => [null, ['pi_2' => 'succeeded'], 'failed', 200, 'processing'];
+        yield 'paid after a crash' => [null, ['pi_2' => 'succeeded'], 'pending', 200, 'processing'];
+        yield 'second card after a decline' => ['pi_1', ['pi_2' => 'succeeded', 'pi_1' => 'requires_payment_method'], 'failed', 200, 'processing'];
+        yield 'still open' => [null, ['pi_2' => 'requires_action'], 'failed', 503, 'failed'];
+        yield 'declined' => [null, ['pi_2' => 'requires_payment_method'], 'failed', 200, 'failed'];
+        yield 'paid and open' => [null, ['pi_3' => 'requires_action', 'pi_2' => 'succeeded'], 'pending', 200, 'processing'];
+        yield 'two open' => [null, ['pi_3' => 'requires_action', 'pi_2' => 'requires_action'], 'pending', 503, 'pending'];
+    }
+
+    public function test_ends_a_lost_payment(): void
+    {
+        WC_Stripe_Order_Helper::$intent = null;
+        $this->listed(['pi_2' => 'requires_action']);
+        WC_Stripe_API::$answers['POST payment_intents/pi_2/cancel'] = (object) ['id' => 'pi_2', 'status' => 'canceled'];
+        self::assertSame('cancelled', $this->call('cancel')->data['status']);
+        self::assertSame('pi_2', WC_Stripe_Order_Helper::$intent);
+    }
+
+    public function test_does_not_trust_an_incomplete_list(): void
+    {
+        WC_Stripe_Order_Helper::$intent = null;
+        $this->listed(['pi_9' => 'succeeded'], more: true, mark: 'another order');
+        self::assertSame(503, $this->call('cancel')->status);
+        self::assertCount(10, WC_Stripe_API::$requests);
+        self::assertStringEndsWith('&starting_after=pi_9', WC_Stripe_API::$requests[1]);
+        WC_Stripe_API::$answers['GET payment_intents'] = (object) ['error' => (object) []];
+        self::assertSame(503, $this->call('cancel')->status);
+        self::assertSame('pending', Fake::$orders[7]->get_status());
+    }
+
+    #[DataProvider('brokenAnswers')]
+    public function test_waits_if_the_answer_of_stripe_got_lost(mixed $answer, string $method, string $url, int $code): void
+    {
+        claim_attempt(self::ID, 'started');
+        attach_order(self::ID, 7);
+        Fake::$orders[7]->update_meta_data('_tresen_attempt', self::ID);
+        watch_stripe(self::ID);
+        apply_filters('http_request_args', ['method' => $method], $url);
+        $answer === null || do_action('http_api_debug', $answer, 'response', '', ['method' => $method], $url);
+        finish_attempt(self::ID);
+        WC_Stripe_Order_Helper::$intent = null;
+        self::assertSame($code, $this->call('cancel')->status);
+        $GLOBALS['wpdb']->query("UPDATE wp_options SET option_value = '" . (time() - 61) . "|doubtful|7'");
+        self::assertSame(200, $this->call('confirm')->status);
+    }
+
+    public static function brokenAnswers(): iterable
+    {
+        $url = 'https://api.stripe.com/v1/payment_intents';
+        yield 'the server stopped' => [null, 'POST', $url, 503];
+        yield 'timeout' => [new WP_Error('http_request_failed'), 'POST', $url, 503];
+        yield 'server error' => [['status' => 500, 'body' => '{}'], 'POST', $url, 503];
+        yield 'empty' => [['status' => 200, 'body' => ''], 'POST', "{$url}/pi_1/confirm", 503];
+        yield 'declined' => [['status' => 402, 'body' => '{}'], 'POST', $url, 200];
+        yield 'only a question' => [new WP_Error('http_request_failed'), 'GET', $url, 200];
+        yield 'another service' => [new WP_Error('http_request_failed'), 'POST', 'https://example.com/', 200];
+    }
+
+    public function test_keeps_unpaid_orders_that_stripe_could_have_charged(): void
+    {
+        $expires = static fn(bool $cancel = true): bool => apply_filters('woocommerce_cancel_unpaid_order', $cancel, Fake::$orders[7]);
+        WC_Stripe_Order_Helper::$intent = null;
+        self::assertTrue($expires());
+        self::assertFalse($expires(false));
+        WC_Stripe_Order_Helper::$locked = true;
+        self::assertFalse($expires());
+        WC_Stripe_Order_Helper::$locked = false;
+        $this->listed(['pi_2' => 'succeeded']);
+        self::assertFalse($expires());
+        self::assertSame('processing', Fake::$orders[7]->get_status());
+        Fake::$orders[7] = new WC_Order(status: 'pending', gateway: 'bacs');
+        self::assertTrue($expires());
+    }
+
+    public function test_marks_payments_without_the_order_key(): void
+    {
+        $metadata = apply_filters('wc_stripe_intent_metadata', ['order_id' => 7], Fake::$orders[7]);
+        self::assertSame(['order_id' => 7, 'tresen_order' => hash('sha256', 'wc_order_secret')], $metadata);
     }
 
     public function test_looks_again_after_it_has_the_lock(): void

@@ -19,6 +19,8 @@ const EMPTY_ATTEMPT_LIFETIME = 86400;
 const ATTEMPT_PATIENCE = 120;
 /** After this time, a request that started a payment is certainly dead. */
 const PAYMENT_PATIENCE = 600;
+/** After this time, the payment provider certainly finished a payment whose answer got lost. */
+const DOUBT_PATIENCE = 60;
 
 /**
  * Remembers every checkout request by the ID that the shop gave it.
@@ -74,6 +76,7 @@ function open_attempt(WP_REST_Request $request): ?WP_Error
     }
     // This runs after a normal end and after a fatal error.
     register_shutdown_function(finish_attempt(...), $id);
+    watch_stripe($id);
     return null;
 }
 
@@ -99,13 +102,15 @@ function attempt_response(WP_REST_Request $request): WP_REST_Response
     if ($attempt === null) {
         return respond(503, ['code' => 'tresen_attempt_unavailable', 'message' => 'The attempt cannot be read.']);
     }
+    // The shop only needs to know if the request still runs.
+    $state = ['asking' => 'started', 'doubtful' => 'finished'][$attempt['state']] ?? $attempt['state'];
     if ($attempt['order'] === 0) {
-        return respond(200, ['state' => $attempt['state'], 'order' => null]);
+        return respond(200, ['state' => $state, 'order' => null]);
     }
     $order = wc_get_order($attempt['order']);
     // An order that is gone must not look like an order that never existed.
     return respond(200, $order instanceof WC_Order
-        ? ['state' => $attempt['state'], 'order' => ['id' => $order->get_id(), 'key' => $order->get_order_key()]]
+        ? ['state' => $state, 'order' => ['id' => $order->get_id(), 'key' => $order->get_order_key()]]
         : ['state' => 'missing', 'order' => null]);
 }
 
@@ -155,11 +160,21 @@ function attach_order(string $id, int $order): bool
     return $attempt !== null && $attempt['state'] === 'started' && replace_attempt($id, $attempt, 'started', $order);
 }
 
+/**
+ * `started`: the request runs. `asking`: it waits for the payment provider. `doubtful`: it
+ * ended without an answer of the payment provider. `finished`: it ended and left nothing open.
+ */
 function finish_attempt(string $id): void
 {
+    move_attempt($id, 'asking', 'doubtful');
+    move_attempt($id, 'started', 'finished');
+}
+
+function move_attempt(string $id, string $from, string $to): void
+{
     $attempt = read_attempt($id);
-    if ($attempt !== null && $attempt['state'] === 'started') {
-        replace_attempt($id, $attempt, 'finished', $attempt['order']);
+    if ($attempt !== null && $attempt['state'] === $from) {
+        replace_attempt($id, $attempt, $to, $attempt['order']);
     }
 }
 
@@ -172,11 +187,16 @@ function close_silent_attempt(string $id): void
     }
 }
 
-/** The checkout request of this order can still talk to the payment provider. */
+/** The checkout request of this order, or the payment provider, can still work on the payment. */
 function is_attempt_running(string $id): bool
 {
     $attempt = read_attempt($id);
-    return $attempt !== null && $attempt['state'] === 'started' && $attempt['time'] >= time() - PAYMENT_PATIENCE;
+    $patience = match ($attempt['state'] ?? null) {
+        'started', 'asking' => PAYMENT_PATIENCE,
+        'doubtful' => DOUBT_PATIENCE,
+        default => null,
+    };
+    return $patience !== null && $attempt['time'] >= time() - $patience;
 }
 
 function delete_old_attempts(): void

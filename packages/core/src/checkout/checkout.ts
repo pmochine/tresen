@@ -77,9 +77,8 @@ function objection(cart: Cart, { payment, reviewed }: CheckoutInput): Result<nul
     || total.minorUnit !== reviewed.total.minorUnit
   ) return fail('conflict', 'total-changed', extra)
   if (cart.issues.length > 0) return fail('conflict', 'cart-has-issues', extra)
-  const packages = new Set(cart.rates.map((rate) => rate.packageId))
   const selected = new Set(cart.rates.filter((rate) => rate.selected).map((rate) => rate.packageId))
-  if (cart.needsShipping && (packages.size === 0 || selected.size < packages.size)) {
+  if (cart.needsShipping && (cart.packages.length === 0 || !cart.packages.every((id) => selected.has(id)))) {
     return fail('validation', 'shipping-not-selected', extra)
   }
   if (cart.needsPayment && !cart.gateways.includes(payment.gateway)) return fail('gateway', 'gateway-unavailable', extra)
@@ -144,10 +143,13 @@ export function createCheckout(
     let gone: Extract<Result<never>, { ok: false }> | null = null
     let answers = 0
     let next = orders.read
+    // Lost answers must not use up the questions to the payment provider.
+    let questions = 0
     for (const milliseconds of WAITS_MS) {
       if (milliseconds > 0) await wait(milliseconds)
       const ask = next
       next = orders.read
+      if (ask !== orders.read) questions += 1
       const order = await ask(ref)
       if (!order.ok) {
         if (order.error.kind === 'invalid-reference') {
@@ -161,7 +163,7 @@ export function createCheckout(
       }
       answers += 1
       outcome = interpretOrder(order.value, gateway)
-      untouched &&= isUntouched(order.value)
+      untouched &&= isUntouched(order.value) && (gateway === undefined || order.value.gateway === gateway)
       const canCharge = !isChargeless(order.value.gateway)
       // After a timeout, an order can look unpaid although the payment provider has the money.
       if (outcome.state === 'failed' && canCharge) {
@@ -170,7 +172,7 @@ export function createCheckout(
         if (!confirmed.ok && stop) next = orders.cancel
       }
       if (isFinal(outcome)) break
-      if (outcome.state === 'pending' && canCharge && milliseconds < 2_000) next = stop ? orders.cancel : orders.confirm
+      if (outcome.state === 'pending' && canCharge && questions < 2) next = stop ? orders.cancel : orders.confirm
     }
     if (gone && answers === 0) return gone
     return ok({ outcome, untouched })
@@ -183,6 +185,13 @@ export function createCheckout(
     const polled = await poll(ref, attempt.gateway, stop || failure?.delivery === 'rejected')
     if (!polled.ok) {
       if (polled.error.kind !== 'invalid-reference') return polled
+      // The server gives the same answer for a wrong key, but the registry knows if the order is really gone.
+      const found = await orders.attempt(attempt.id)
+      if (!found.ok || found.value.state === 'started') return ok({ state: 'unknown', orderId: ref.id })
+      if (found.value.ref) {
+        await sessions.attachRef(sessionId, attempt.id, found.value.ref)
+        return ok({ state: 'unknown', orderId: found.value.ref.id })
+      }
       await reopen(sessionId, attempt)
       return ok({ state: 'check-email' })
     }
@@ -266,7 +275,7 @@ export function createCheckout(
       tresen_attempt: attempt.id,
     }, parsePlacement, async (late) => {
       if (late.ok) await sessions.attachRef(sessionId, attempt.id, late.value.ref)
-    })
+    }, (current) => current.id === sessionId && current.attempt?.id === attempt.id)
     return ok({ sessionId, attempt, reply })
   }
 

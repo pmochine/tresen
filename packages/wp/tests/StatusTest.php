@@ -78,7 +78,7 @@ final class StatusTest extends TestCase
     public function test_keeps_currency_precision(): void
     {
         define('WC_VERSION', '11.4.1');
-        foreach ([[0, '1999', '1999'], [2, '10', '1000'], [2, '0.29', '29'], [3, '19.995', '19995']] as [$decimals, $total, $expected]) {
+        foreach ([[0, '1999', '1999'], [2, '10', '1000'], [2, '0.29', '29'], [3, '19.995', '19995'], [2, '19.995', '2000'], [2, '0', '0'], [2, '45035996273704.97', '4503599627370497']] as [$decimals, $total, $expected]) {
             Fake::$decimals = $decimals;
             Fake::$orders[7] = new WC_Order(total: $total);
             $totals = $this->order(['id' => 7, 'key' => 'wc_order_secret'])->data['totals'];

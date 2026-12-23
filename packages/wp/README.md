@@ -22,7 +22,7 @@ Write an origin exactly as the browser sends it: lowercase, without a path and w
 | `returns.php` | Sends customers of your shop from the WordPress confirmation page back to your shop. Other orders stay on WordPress. |
 | `status.php` | Adds `GET /wp-json/tresen/v1/version` and `POST /wp-json/tresen/v1/order`. |
 | `attempts.php` | Remembers every checkout request, so a lost reply never leads to a second order. Limit the rate of `POST /wp-json/tresen/v1/attempt` and `POST /wp-json/wc/store/v1/checkout` in your web server, because everybody can create entries with them. |
-| `stripe.php` | Confirms or cancels card payments of the plugin "WooCommerce Stripe Payment Gateway" without a delay. It needs version 11.3.0 or newer. |
+| `stripe.php` | Confirms or cancels card payments of the plugin "WooCommerce Stripe Payment Gateway" without a delay. It also finds payments that the gateway could not save, and it asks Stripe before WooCommerce cancels an unpaid order. It needs version 11.3.0 or newer. |
 
 An origin in `TRESEN_ORIGINS` is also trusted by other parts of WordPress that use `allowed_http_origins`. So list only domains that you control.
 

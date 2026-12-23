@@ -23,6 +23,14 @@ add_filter('pre_http_request', static function (mixed $response, array $argument
     ];
 }, 10, 3);
 
+// WordPress skips this action if a filter answers the request.
+add_filter('pre_http_request', static function (mixed $response, array $arguments, string $url): mixed {
+    if (str_starts_with($url, 'https://api.stripe.com/') && $response !== false) {
+        do_action('http_api_debug', $response, 'response', 'Fake', $arguments, $url);
+    }
+    return $response;
+}, 30, 3);
+
 /** @return array{int, array<string, mixed>} */
 function tresen_fake_stripe(string $method, string $path, array $body): array
 {
@@ -30,6 +38,9 @@ function tresen_fake_stripe(string $method, string $path, array $body): array
     $parts = explode('/', $path);
     $id = $parts[1] ?? '';
 
+    if ($method === 'GET' && $path === 'payment_intents') {
+        return [200, ['object' => 'list', 'data' => array_reverse(array_values($intents)), 'has_more' => false]];
+    }
     if ($parts[0] === 'payment_intents') {
         if ($method === 'POST' && $id === '') {
             $id = 'pi_' . wp_generate_password(16, false);

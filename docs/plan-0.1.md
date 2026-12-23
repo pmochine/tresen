@@ -34,6 +34,7 @@ interface Session {
   token: string
   revision: string
   cartRevision: string
+  cartItems?: string
   attempt?: {
     id: string
     revision: string
@@ -73,29 +74,49 @@ interface Customer {
   shipping: Address
 }
 
-interface Cart {
-  revision: string
-  items: readonly {
-    key: string
-    productId: number
-    name: string
-    quantity: number
-    total: Money
-  }[]
-  coupons: readonly string[]
-  rates: readonly {
-    packageId: number
-    id: string
-    name: string
-    selected: boolean
-    cost: Money
-  }[]
-  needsShipping: boolean
-  gateways: readonly string[]
-  subtotal: Money
-  shipping: Money
+interface Amount {
+  net: Money
   tax: Money
-  discount: Money
+}
+
+interface CartItem {
+  key: string
+  /** The variation ID, if the item is a variation. */
+  productId: number
+  /** Plain text from the server that can contain HTML entities. */
+  name: string
+  quantity: number
+  /** The line after discounts. */
+  total: Amount
+}
+
+interface ShippingRate {
+  packageId: number | string
+  id: string
+  name: string
+  selected: boolean
+  cost: Amount
+}
+
+interface Cart {
+  /** Changes when the items change. A checkout compares it with the reviewed cart. */
+  revision: string
+  items: readonly CartItem[]
+  coupons: readonly string[]
+  rates: readonly ShippingRate[]
+  needsShipping: boolean
+  needsPayment: boolean
+  gateways: readonly string[]
+  /** Problems that block the checkout, for example an item that is out of stock. */
+  issues: readonly { code: string; serverMessage: string }[]
+  /** Items before discounts. */
+  subtotal: Amount
+  discount: Amount
+  /** Can be negative. */
+  fees: Amount
+  /** Null until the server knows a shipping destination. */
+  shipping: Amount | null
+  tax: Money
   total: Money
 }
 
@@ -111,6 +132,7 @@ interface TresenError {
   serverMessage?: string
   status?: number
   fields?: Readonly<Record<string, string>>
+  delivery?: 'not-sent' | 'rejected' | 'unknown'
   cart?: Cart
 }
 
@@ -119,10 +141,14 @@ type CartResult = Promise<Result<Cart>>
 interface CartApi {
   get(): CartResult
   add(productId: number, quantity: number): CartResult
-  update(key: string, quantity: number, previous: number): CartResult
-  remove(key: string, previous: number): CartResult
+  /**
+   * `previous` is the quantity that the customer saw. If it is outdated, nothing changes.
+   * Two tabs can still pass this comparison at the same moment. Then the last write wins.
+   */
+  update(change: { key: string; previous: number; quantity: number }): CartResult
+  remove(change: { key: string; previous: number }): CartResult
   customer(input: Customer): CartResult
-  shipping(packageId: number, rateId: string): CartResult
+  shipping(packageId: number | string, rateId: string): CartResult
   applyCoupon(code: string): CartResult
   removeCoupon(code: string): CartResult
 }
@@ -224,6 +250,7 @@ The minimum WooCommerce version is **11.3.1**. Before submission, read the insta
 
 | State or event | Required behaviour |
 |---|---|
+| Cart change during an open attempt | Reject it with `busy`. Send nothing. |
 | `idle → preparing` | Guard immediately. Snapshot the reviewed revision and total before awaiting anything. |
 | `preparing` | Validate input, update addresses and refresh. Check shipping and gateway availability. If revision, amount, currency or precision differs, require renewed confirmation. Prepare payment. |
 | `submitting` | Atomically reserve the matching revision with a unique attempt ID and gateway. If storage fails or another attempt exists, stop. Send one checkout POST. |
@@ -290,7 +317,7 @@ Each stage adds a required CI check. Keep earlier checks running. Package paths 
 |---|---|---|---|
 | 1. Workspace | Manifests, TypeScript and CI configuration | Node 26, strict TypeScript, MIT metadata, Vitest and framework-free core imports | `pnpm check` |
 | 2. Transport | `core/src/{transport,queue,session,money,errors}.ts` | Lazy sessions, ordered writes, validated money and bounded reads | `pnpm test:transport` |
-| 3. Cart | `core/src/{client,cart,revision}.ts` | Complete summaries, serialized mutations and conflict recovery | `pnpm test:cart` |
+| 3. Cart | `core/src/{client,cart,cart-contents}.ts` | Complete summaries, serialized mutations and conflict recovery | `pnpm test:cart` |
 | 4. WordPress | `wp/{loader,config,cors,returns,status}.php`, `wp/tests/` | PHPUnit setup, version probe, protected totals and safe returns | `pnpm test:php` |
 | 5. Checkout | `core/src/checkout/`, `core/src/payments/bacs.ts`, `tests/contract/`, `compose.yaml` | Version gate, client checks in both directions, server rejection of increases, verified transfer and lost-response recovery | `pnpm test:contract` |
 | 6. Stripe | `core/src/payments/stripe.ts`, sandbox suite | Explicit declines allow retry. After `completed`, `pending` stays locked. | `pnpm test:stripe` |

@@ -1,7 +1,16 @@
+import type { Cart } from './cart.ts'
+
 export type ErrorKind =
   | 'transport' | 'validation' | 'conflict'
   | 'session' | 'gateway' | 'protocol'
   | 'invalid-reference' | 'busy'
+
+/**
+ * `not-sent`: the write never left. `rejected`: the server answered this request with a
+ * 4xx status, which says nothing about earlier requests. A checkout must also read `code`.
+ * `unknown`: the server may have applied the write, so refresh before another try.
+ */
+export type Delivery = 'not-sent' | 'rejected' | 'unknown'
 
 export interface TresenError {
   kind: ErrorKind
@@ -11,6 +20,10 @@ export interface TresenError {
   serverMessage?: string
   status?: number
   fields?: Readonly<Record<string, string>>
+  /** Set on failed writes. */
+  delivery?: Delivery
+  /** The current cart, if a conflict revealed it. */
+  cart?: Cart
 }
 
 export type Result<T, E = TresenError> =

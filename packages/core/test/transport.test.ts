@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ok } from '../src/errors.ts'
-import { createMemoryStorage, type Session, type SessionStorage } from '../src/session.ts'
-import { createTransport } from '../src/transport.ts'
+import { createMemoryStorage, createSessionStore, type Session, type SessionStorage } from '../src/session.ts'
+import { createTransport, type Requests } from '../src/transport.ts'
 import { cartToken } from './tokens.ts'
 
 const [t0, t1, t2, other] = [0, 1, 2, 3].map((serial) => cartToken('t_1', serial)) as [string, string, string, string]
@@ -27,10 +27,14 @@ function setup(handlers: Handler[], storage: SessionStorage = createMemoryStorag
     if (!handler) throw new Error('unexpected request')
     return handler(call)
   }) as typeof globalThis.fetch
-  const transport = createTransport({
+  const { run } = createTransport({
     storeApi: new URL('https://shop.example/wp-json/wc/store/v1/'),
-    fetch, session: storage, randomId: () => `id-${++id}`, readTimeoutMs: 100, writeTimeoutMs: 200,
+    fetch, sessions: createSessionStore(storage, () => `id-${++id}`), readTimeoutMs: 100, writeTimeoutMs: 200,
   })
+  const transport: Requests = {
+    read: (...args) => run((requests) => requests.read(...args)),
+    write: (...args) => run((requests) => requests.write(...args)),
+  }
   return { transport, calls, storage }
 }
 
@@ -53,7 +57,7 @@ describe('requests', () => {
   it.each(['http://shop.example/', 'https://u:p@shop.example/', 'https://shop.example/?rest_route=/wc/store/v1'])(
     'rejects the base URL %s', (url) => {
       expect(() => createTransport({
-        storeApi: new URL(url), fetch, session: createMemoryStorage(), randomId: () => '',
+        storeApi: new URL(url), fetch, sessions: createSessionStore(createMemoryStorage(), () => ''),
       })).toThrow(TypeError)
     },
   )

@@ -11,7 +11,8 @@
     "check": "pnpm typecheck && pnpm test && pnpm build",
     "typecheck": "tsc -p packages/core/tsconfig.json --noEmit",
     "test": "vitest run",
-    "test:transport": "vitest run packages/core/test/transport.test.ts packages/core/test/session.test.ts packages/core/test/money.test.ts packages/core/test/errors.test.ts packages/core/test/token.test.ts",
+    "test:transport": "vitest run transport session money errors token",
+    "test:cart": "vitest run cart",
     "build": "pnpm -r build"
   },
   "devDependencies": {

@@ -9,14 +9,15 @@ export interface Money {
   minorUnit: number
 }
 
-const DIGITS = /^\d+$/
+const DIGITS = /^-?\d+$/
 const CURRENCY = /^[A-Z]{3}$/
-const MAX_MINOR_UNIT = 4
+const MAX_MINOR_UNIT = 8
 
-/** Accepts digit strings only. The Store API can also send negative fees, which this rejects. */
+/** Accepts digit strings only, because the Store API sends amounts in minor units as strings. */
 export function parseMinor(value: unknown): Result<Minor> {
   if (typeof value !== 'string' || !DIGITS.test(value)) return fail('protocol', 'invalid-amount')
-  const amount = Number(value)
+  // Adding zero turns -0 into 0.
+  const amount = Number(value) + 0
   return Number.isSafeInteger(amount) ? ok(amount as Minor) : fail('protocol', 'unsafe-amount')
 }
 

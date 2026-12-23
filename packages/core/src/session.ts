@@ -14,7 +14,10 @@ export interface Session {
   token: string
   /** Changes with every write. Storage compares it. */
   revision: string
+  /** Changes before every item change and when another client changed the items. */
   cartRevision: string
+  /** Internal: the items that the server reported last. Do not read this. */
+  cartItems?: string
   attempt?: {
     id: string
     revision: string
@@ -54,12 +57,19 @@ export interface SessionStore {
    * opens another cart, it stores nothing and reports `cart-token-expired`.
    */
   renewToken(sent: Session, token: string): Promise<Result<Session>>
+  /** Marks the items as changed. Call it before the request leaves. */
+  rotateCart(id: string): Promise<Result<Session>>
+  /** Records the items that the server reported and rotates the revision if they differ. */
+  observeItems(id: string, items: string): Promise<Result<Session>>
+  /** Removes an expired session. It keeps a session with an open payment attempt. */
+  discardExpired(id: string): Promise<Result<boolean>>
 }
 
 const MAX_WRITES = 5
 const STORAGE_TIMEOUT_MS = 3_000
 const unavailable = () => fail('session', 'storage-unavailable')
 const replaced = () => fail('session', 'session-replaced')
+const contended = () => fail('session', 'storage-contended')
 
 export function createSessionStore(storage: SessionStorage, randomId: () => string): SessionStore {
   async function read(): Promise<Result<Session | null>> {
@@ -70,12 +80,28 @@ export function createSessionStore(storage: SessionStorage, randomId: () => stri
     }
   }
 
-  async function write(previous: Session | null, next: Session): Promise<Result<boolean>> {
+  async function write(previous: Session | null, next: Session | null): Promise<Result<boolean>> {
     try {
       return ok(await within(STORAGE_TIMEOUT_MS, storage.compareAndSet(previous, next)))
     } catch {
       return unavailable()
     }
+  }
+
+  /** Applies a change to the latest stored session. If `change` returns its input, nothing is written. */
+  async function update(id: string, change: (current: Session) => Session): Promise<Result<Session>> {
+    for (let attempt = 0; attempt < MAX_WRITES; attempt++) {
+      const current = await read()
+      if (!current.ok) return current
+      if (current.value?.id !== id) return replaced()
+      const changed = change(current.value)
+      if (changed === current.value) return ok(changed)
+      const next: Session = { ...changed, revision: randomId() }
+      const written = await write(current.value, next)
+      if (!written.ok) return written
+      if (written.value) return ok(next)
+    }
+    return contended()
   }
 
   return {
@@ -99,18 +125,30 @@ export function createSessionStore(storage: SessionStorage, randomId: () => stri
       if (owner === null) return fail('protocol', 'invalid-cart-token')
       // The server ignores an expired token and answers with a new, empty cart.
       if (owner !== cartOwner(sent.token)) return fail('session', 'cart-token-expired')
+      // If another tab renewed the token first, both tokens open the same cart.
+      return update(sent.id, (current) =>
+        current.token === sent.token && token !== sent.token ? { ...current, token } : current)
+    },
+
+    rotateCart: (id) => update(id, (current) => ({ ...current, cartRevision: randomId() })),
+
+    observeItems: (id, items) => update(id, (current) => {
+      if (current.cartItems === items) return current
+      const cartRevision = current.cartItems === undefined ? current.cartRevision : randomId()
+      return { ...current, cartItems: items, cartRevision }
+    }),
+
+    async discardExpired(id) {
       for (let attempt = 0; attempt < MAX_WRITES; attempt++) {
         const current = await read()
         if (!current.ok) return current
-        if (current.value?.id !== sent.id) return replaced()
-        // Another tab renewed the token first. Both tokens open the same cart.
-        if (current.value.token !== sent.token || current.value.token === token) return ok(current.value)
-        const next: Session = { ...current.value, token, revision: randomId() }
-        const written = await write(current.value, next)
+        if (current.value?.id !== id) return ok(true)
+        if (current.value.attempt) return ok(false)
+        const written = await write(current.value, null)
         if (!written.ok) return written
-        if (written.value) return ok(next)
+        if (written.value) return ok(true)
       }
-      return fail('session', 'storage-contended')
+      return contended()
     },
   }
 }

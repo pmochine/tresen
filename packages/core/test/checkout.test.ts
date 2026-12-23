@@ -409,6 +409,14 @@ describe('3D Secure', () => {
     expect(await storage.read()).toBeNull()
   })
 
+  it('keeps the cart locked while the customer pays on another website', async () => {
+    const { submit, attempt, server } = secure()
+    const url = 'https://pay.example/42'
+    expect(await submit({ ...card, interpret: () => ({ kind: 'redirect', url }) })).toEqual({ ok: true, value: { state: 'redirect', orderId: 42, url } })
+    expect(await attempt()).toMatchObject({ ref })
+    expect(server.gatewayCalls).toEqual([])
+  })
+
   it('asks the provider before it believes in a failed payment', async () => {
     const { submit, storage, server } = secure()
     server.order = { ...waiting, status: 'failed' }

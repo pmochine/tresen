@@ -14,6 +14,8 @@ interface Verified {
 export type Outcome =
   /** `on-hold`: the order is placed, but the shop must first capture or examine the payment. */
   | ({ state: 'paid' | 'awaiting-transfer' | 'on-hold' | 'pending' | 'failed' | 'cancelled' | 'refunded' } & Verified)
+  /** The order exists, and the customer must pay at this address. The cart stays locked. */
+  | { state: 'redirect'; orderId: number; url: string }
   /** Nobody knows yet if an order exists. The cart stays locked. */
   | { state: 'unknown'; orderId?: number }
   /** The shop deleted the order of this checkout, so only an email can tell more. */
@@ -31,7 +33,7 @@ export const isChargeless = (gateway: string): boolean => gateway === '' || isOf
 export const isUntouched = (order: OrderStatus): boolean =>
   isChargeless(order.gateway) && !order.hasPaymentDate && (order.status === 'checkout-draft' || order.status === 'pending')
 
-export const isFinal = (outcome: Outcome): boolean => outcome.state !== 'unknown' && outcome.state !== 'pending'
+export const isFinal = (outcome: Outcome): boolean => outcome.state !== 'unknown' && outcome.state !== 'pending' && outcome.state !== 'redirect'
 
 /** `gateway` is the gateway of the open attempt, if there is one. */
 export function interpretOrder(order: OrderStatus, gateway?: string): Outcome {

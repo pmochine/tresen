@@ -18,6 +18,8 @@ export interface PaymentData {
 export type PaymentAction =
   | { kind: 'verify' }
   | { kind: 'challenge'; run(): Promise<'completed' | 'declined'> }
+  /** The customer pays on another website. The adapter must examine the address first. */
+  | { kind: 'redirect'; url: string }
 
 export interface PaymentAdapter {
   /** The ID of the payment gateway in WooCommerce. */
@@ -39,7 +41,10 @@ export type CheckoutState =
   | 'idle' | 'preparing' | 'submitting' | 'challenging' | 'verifying' | Outcome['state'] | 'error'
 
 export interface CheckoutApi {
-  /** Places the order. After the state `unknown` or `pending`, call `recover()` or `cancel()`. */
+  /**
+   * Places the order. After the state `unknown` or `pending`, call `recover()` or `cancel()`.
+   * After `redirect`, open the address in the same tab, and call `recover()` when the customer returns.
+   */
   submit(input: CheckoutInput): Promise<Result<Outcome>>
   /** Reads one order, for example on the confirmation page. */
   verify(ref: OrderRef): Promise<Result<Outcome>>
@@ -280,8 +285,7 @@ export function createCheckout(
   }
 
   /** Returns true if the payment must end, because the customer or the bank declined it. */
-  async function challenge(action: PaymentAction): Promise<boolean> {
-    if (action.kind === 'verify') return false
+  async function challenge(action: Extract<PaymentAction, { kind: 'challenge' }>): Promise<boolean> {
     enter('challenging')
     try {
       return await action.run() === 'declined'
@@ -307,7 +311,9 @@ export function createCheckout(
     const { ref, payment } = reply.value
     await sessions.attachRef(sessionId, attempt.id, ref)
     const action = attempt.gateway === '' ? undefined : input.payment.interpret?.(payment, ref.id)
-    const stop = action ? await challenge(action) : false
+    // The cart stays locked, because the customer can still pay on the other website.
+    if (action?.kind === 'redirect') return ok({ state: 'redirect', orderId: ref.id, url: action.url })
+    const stop = action?.kind === 'challenge' ? await challenge(action) : false
     return verifyAttempt(sessionId, attempt, ref, { stop })
   }
 

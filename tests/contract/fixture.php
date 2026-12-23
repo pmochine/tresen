@@ -1,0 +1,49 @@
+<?php
+
+declare(strict_types=1);
+
+// Test controls for the disposable shop. Never install this file on a real site.
+
+add_action('rest_api_init', static function (): void {
+    register_rest_route('tresen-fixture/v1', '/control', [
+        'methods' => 'POST',
+        'permission_callback' => '__return_true',
+        'callback' => static function (WP_REST_Request $request): array {
+            $body = $request->get_json_params();
+            if (isset($body['price'])) {
+                $product = wc_get_product($body['price']['id']);
+                $product->set_regular_price($body['price']['value']);
+                $product->save();
+            }
+            if (isset($body['status'])) {
+                $order = wc_get_order($body['status']['id']);
+                $order->set_status($body['status']['value']);
+                $order->save();
+            }
+            if (array_key_exists('fault', $body)) {
+                update_option('tresen_fixture_fault', $body['fault']);
+            }
+            $ids = wc_get_orders(['limit' => -1, 'return' => 'ids', 'status' => 'any', 'type' => 'shop_order']);
+            return ['orders' => array_map('intval', $ids)];
+        },
+    ]);
+});
+
+// Stops a checkout after WooCommerce saved the order and before the payment starts.
+add_action('woocommerce_store_api_checkout_order_processed', static function (): void {
+    if (get_option('tresen_fixture_fault') === 'before-payment') {
+        throw new Exception('Fixture fault');
+    }
+});
+
+// Sells the last piece to somebody else between the cart check and the stock reservation.
+add_filter('woocommerce_order_hold_stock_minutes', static function (int $minutes, WC_Order $order): int {
+    if (get_option('tresen_fixture_fault') === 'sold-meanwhile') {
+        foreach ($order->get_items() as $item) {
+            wc_update_product_stock($item->get_product(), 0);
+        }
+    }
+    return $minutes;
+}, 10, 2);
+
+add_filter('pre_wp_mail', '__return_true');

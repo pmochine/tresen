@@ -17,6 +17,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./bacs": {
+      "types": "./dist/payments/bacs.d.ts",
+      "default": "./dist/payments/bacs.js"
     }
   },
   "publishConfig": {

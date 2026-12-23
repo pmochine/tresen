@@ -47,7 +47,7 @@ function setup(handlers: Handler[], stored: Session | null = session, storage: S
     if (!handler) throw new Error('unexpected request')
     return handler(call)
   }) as typeof globalThis.fetch
-  const { cart } = createClient({ storeApi: new URL('https://shop.example'), fetch, session: storage, randomId: () => `id-${++id}` })
+  const { cart } = createClient({ storeApi: new URL('https://shop.example'), verificationApi: new URL('https://shop.example/tresen/v1'), fetch, session: storage, randomId: () => `id-${++id}` })
   return { cart, calls, storage }
 }
 
@@ -361,9 +361,27 @@ describe('expired cart', () => {
     expect(await storage.read()).toEqual(locked)
   })
 
-  it('keeps the attempt when a change hits an expired token', async () => {
-    const { cart, storage } = setup([() => json({}, 401, foreign)], { ...session, attempt })
-    expect(await cart.add(7, 1)).toMatchObject({ ok: false, error: { code: 'cart-token-expired' } })
-    expect(await storage.read()).toMatchObject({ id: 's', token: session.token, attempt })
+  it('sends no change while a payment attempt is open', async () => {
+    const locked = { ...session, attempt }
+    const { cart, calls, storage } = setup([], locked)
+    for (const change of [cart.add(7, 1), cart.applyCoupon('spring'), cart.shipping(0, 'flat_rate:1')]) {
+      expect(await change).toMatchObject({ ok: false, error: { kind: 'busy', code: 'attempt-open', delivery: 'not-sent' } })
+    }
+    expect(calls).toHaveLength(0)
+    expect(await storage.read()).toEqual(locked)
+  })
+
+  it('sends no change if another tab starts its checkout at the last moment', async () => {
+    const storage = createMemoryStorage(session)
+    const read = storage.read
+    let reads = 0
+    // The first look finds no attempt. The next one, right before the write, does.
+    storage.read = async () => {
+      const current = await read()
+      return ++reads > 1 && current ? { ...current, attempt } : current
+    }
+    const { cart, calls } = setup([], session, storage)
+    expect(await cart.add(7, 1)).toMatchObject({ ok: false, error: { code: 'attempt-open' } })
+    expect(calls).toHaveLength(0)
   })
 })

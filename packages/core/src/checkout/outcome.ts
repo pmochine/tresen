@@ -1,0 +1,51 @@
+import type { Money } from '../money.ts'
+import type { OrderStatus } from './orders.ts'
+
+interface Verified {
+  orderId: number
+  /** The amount of the real order. The server accepts a lower amount than the reviewed one. */
+  total: Money
+  /** Fields that the shop adds with its own PHP filter. */
+  extra: Readonly<Record<string, unknown>>
+}
+
+export type Outcome =
+  | ({ state: 'paid' | 'awaiting-transfer' | 'pending' | 'failed' | 'cancelled' | 'refunded' } & Verified)
+  /** Nobody knows yet if an order exists. The cart stays locked. */
+  | { state: 'unknown'; orderId?: number }
+  /** The server accepted something, but this browser cannot see the order anymore. */
+  | { state: 'check-email' }
+
+/** Nobody can charge the customer with these gateways, so an unpaid order is harmless. */
+const OFFLINE = new Set(['bacs'])
+
+const isOffline = (gateway: string): boolean => OFFLINE.has(gateway)
+
+/** Without a gateway the order is free, so nobody can charge the customer either. */
+export const isChargeless = (gateway: string): boolean => gateway === '' || isOffline(gateway)
+
+/** The payment never started, although the order exists. */
+export const isUntouched = (order: OrderStatus): boolean =>
+  isChargeless(order.gateway) && !order.hasPaymentDate && (order.status === 'checkout-draft' || order.status === 'pending')
+
+export const isFinal = (outcome: Outcome): boolean => outcome.state !== 'unknown' && outcome.state !== 'pending'
+
+/** `gateway` is the gateway of the open attempt, if there is one. */
+export function interpretOrder(order: OrderStatus, gateway?: string): Outcome {
+  const verified = { orderId: order.id, total: order.total, extra: order.extra }
+  const unknown: Outcome = { state: 'unknown', orderId: order.id }
+
+  if (order.status === 'refunded') return { state: 'refunded', ...verified }
+  if (order.status === 'failed' || order.status === 'cancelled') {
+    // An order with a payment date took money once, so a person has to look at it.
+    return order.hasPaymentDate ? unknown : { state: order.status, ...verified }
+  }
+  if (gateway !== undefined && order.gateway !== gateway) return unknown
+  if (order.status === 'processing' || order.status === 'completed') {
+    return order.needsPayment ? unknown : { state: 'paid', ...verified }
+  }
+  if (order.status === 'on-hold') {
+    return { state: isOffline(order.gateway) ? 'awaiting-transfer' : 'pending', ...verified }
+  }
+  return order.status === 'pending' ? { state: 'pending', ...verified } : unknown
+}

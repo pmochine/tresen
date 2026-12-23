@@ -18,12 +18,17 @@ export interface Session {
   cartRevision: string
   /** Internal: the items that the server reported last. Do not read this. */
   cartItems?: string
-  attempt?: {
-    id: string
-    revision: string
-    gateway: string
-    ref?: OrderRef
-  }
+  attempt?: Attempt
+}
+
+/** One checkout that is not finished yet. While it exists, the cart stays locked. */
+export interface Attempt {
+  id: string
+  /** The cart revision that the customer reviewed. */
+  revision: string
+  /** Empty for an order that needs no payment. */
+  gateway: string
+  ref?: OrderRef
 }
 
 /**
@@ -57,12 +62,21 @@ export interface SessionStore {
    * opens another cart, it stores nothing and reports `cart-token-expired`.
    */
   renewToken(sent: Session, token: string): Promise<Result<Session>>
-  /** Marks the items as changed. Call it before the request leaves. */
+  /**
+   * Marks the items as changed. Call it before the request leaves. If a payment
+   * attempt is open, it changes nothing and the result still contains the attempt.
+   */
   rotateCart(id: string): Promise<Result<Session>>
   /** Records the items that the server reported and rotates the revision if they differ. */
   observeItems(id: string, items: string): Promise<Result<Session>>
   /** Removes an expired session. It keeps a session with an open payment attempt. */
   discardExpired(id: string): Promise<Result<boolean>>
+  /** Locks the cart for one checkout. Only one tab can succeed. */
+  reserve(id: string, attempt: Attempt): Promise<Result<Session>>
+  /** Stores the order reference, if the attempt is still open. */
+  attachRef(id: string, attemptId: string, ref: OrderRef): Promise<Result<Session>>
+  /** Ends the attempt, if it is still open. */
+  release(id: string, attemptId: string): Promise<Result<Session>>
 }
 
 const MAX_WRITES = 5
@@ -130,7 +144,8 @@ export function createSessionStore(storage: SessionStorage, randomId: () => stri
         current.token === sent.token && token !== sent.token ? { ...current, token } : current)
     },
 
-    rotateCart: (id) => update(id, (current) => ({ ...current, cartRevision: randomId() })),
+    rotateCart: (id) => update(id, (current) =>
+      current.attempt ? current : { ...current, cartRevision: randomId() }),
 
     observeItems: (id, items) => update(id, (current) => {
       if (current.cartItems === items) return current
@@ -150,5 +165,22 @@ export function createSessionStore(storage: SessionStorage, randomId: () => stri
       }
       return contended()
     },
+
+    async reserve(id, attempt) {
+      const reserved = await update(id, (current) =>
+        current.attempt || current.cartRevision !== attempt.revision ? current : { ...current, attempt })
+      if (!reserved.ok) return reserved
+      if (reserved.value.attempt?.id === attempt.id) return reserved
+      return reserved.value.attempt ? fail('busy', 'attempt-open') : fail('conflict', 'cart-changed')
+    },
+
+    attachRef: (id, attemptId, ref) => update(id, (current) =>
+      current.attempt?.id === attemptId ? { ...current, attempt: { ...current.attempt, ref } } : current),
+
+    release: (id, attemptId) => update(id, (current) => {
+      if (current.attempt?.id !== attemptId) return current
+      const { attempt: _ended, ...rest } = current
+      return rest
+    }),
   }
 }

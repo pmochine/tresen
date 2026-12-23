@@ -104,7 +104,22 @@ const addressBody = (address: Address) => ({
 
 const notSent = (code: string) => fail('validation', code, { delivery: 'not-sent' })
 
-export function createCart(transport: Transport, sessions: SessionStore): CartApi {
+const attemptOpen = () => fail('busy', 'attempt-open', { delivery: 'not-sent' })
+
+/** Cart steps for a checkout, which runs them inside its own transport task. */
+export interface CartTasks {
+  load(requests: Requests): CartResult
+  customer(requests: Requests, customer: Customer): CartResult
+  /** Adds the current cart to a conflict and drops an expired session. */
+  explain(failure: WriteFailure, sessionId: string): Promise<Result<never>>
+}
+
+export const customerBody = ({ billing, shipping }: Customer) => ({
+  billing_address: { ...addressBody(billing), email: billing.email },
+  shipping_address: addressBody(shipping),
+})
+
+export function createCart(transport: Transport, sessions: SessionStore): { api: CartApi; tasks: CartTasks } {
   let pendingRead: CartResult | null = null
 
   /** Adds the revision. The session rotates it if the items differ from the last known ones. */
@@ -148,14 +163,23 @@ export function createCart(transport: Transport, sessions: SessionStore): CartAp
   async function send(requests: Requests, path: string, body: unknown, changesItems: boolean): CartResult {
     const session = await sessions.read()
     if (!session.ok) return { ok: false, error: { ...session.error, delivery: 'not-sent' } }
+    if (session.value?.attempt) return attemptOpen()
     if (changesItems && session.value) {
       const rotated = await sessions.rotateCart(session.value.id)
       if (!rotated.ok) return { ok: false, error: { ...rotated.error, delivery: 'not-sent' } }
+      // Another tab can start its checkout after the first look.
+      if (rotated.value.attempt) return attemptOpen()
     }
     const result = await requests.write(path, body, parseContents)
     if (!result.ok) return explain(result, session.value?.id)
     const cart = await adopt(result.value)
     return cart.ok ? cart : { ok: false, error: { ...cart.error, delivery: 'unknown' } }
+  }
+
+  const tasks: CartTasks = {
+    load,
+    customer: (requests, input) => send(requests, '/cart/update-customer', customerBody(input), false),
+    explain,
   }
 
   function change(task: (requests: Requests) => CartResult): CartResult {
@@ -179,7 +203,7 @@ export function createCart(transport: Transport, sessions: SessionStore): CartAp
       return unchanged ? current : send(requests, path, body, true)
     })
 
-  return {
+  const api: CartApi = {
     get() {
       if (pendingRead) return pendingRead
       const read: CartResult = transport.run(load).finally(() => {
@@ -202,10 +226,7 @@ export function createCart(transport: Transport, sessions: SessionStore): CartAp
 
     remove: ({ key, previous }) => changeItem(key, previous, '/cart/remove-item', { key }),
 
-    customer: ({ billing, shipping }) => post('/cart/update-customer', {
-      billing_address: { ...addressBody(billing), email: billing.email },
-      shipping_address: addressBody(shipping),
-    }),
+    customer: (input) => change((requests) => tasks.customer(requests, input)),
 
     async shipping(packageId, rateId) {
       const result = await post('/cart/select-shipping-rate', { package_id: packageId, rate_id: rateId })
@@ -219,4 +240,5 @@ export function createCart(transport: Transport, sessions: SessionStore): CartAp
     applyCoupon: (code) => post('/cart/apply-coupon', { code }),
     removeCoupon: (code) => post('/cart/remove-coupon', { code }),
   }
+  return { api, tasks }
 }

@@ -6,7 +6,7 @@ Tresen is an MIT-licensed headless checkout for WooCommerce. It uses the officia
 
 Deliver guest checkout for physical products on a reproducible installation. Support a server-authoritative cart, coupons, addresses, shipping selection, bank transfer, optional Stripe cards, 3D Secure and verified confirmation.
 
-Defer accounts, subscriptions, saved methods, zero-total orders, wallets and PayPal. Exclude catalog management, search, inventory sync, custom shipping rules, offline carts and optimistic writes. Shops own UI, translations, consent, legal copy, withdrawal, analytics, newsletters and operations. React, GraphQL and deployment tooling are out of scope.
+Defer accounts, subscriptions, saved methods, wallets and PayPal. Exclude catalog management, search, inventory sync, custom shipping rules, offline carts and optimistic writes. Shops own UI, translations, consent, legal copy, withdrawal, analytics, newsletters and operations. React, GraphQL and deployment tooling are out of scope.
 
 ## 2. Packages and public API
 
@@ -161,23 +161,10 @@ interface PaymentData {
   extensions?: Record<string, unknown>
 }
 
-interface PaymentResult {
-  status: string
-  details: readonly { key: string; value: string }[]
-  redirectUrl?: string
-}
-
-type PaymentAction =
-  | { kind: 'verify' }
-  | { kind: 'redirect'; url: URL }
-  | { kind: 'challenge'; run(): Promise<'completed' | 'declined'> }
-
 interface PaymentAdapter {
   readonly gateway: string
   prepare(customer: Customer, cart: Cart):
     Promise<Result<PaymentData>>
-  interpret(result: PaymentResult):
-    Result<PaymentAction>
 }
 
 interface CheckoutInput {
@@ -192,21 +179,22 @@ type Outcome =
            | 'failed' | 'cancelled' | 'refunded'
       orderId: number
       total: Money
+      /** Fields that the shop adds with its own PHP filter. */
+      extra: Readonly<Record<string, unknown>>
     }
   | { state: 'unknown'; orderId?: number }
   | { state: 'check-email' }
-  | { state: 'redirect'; url: URL }
 
 interface CheckoutApi {
   submit(input: CheckoutInput): Promise<Result<Outcome>>
-  verify(input?: { ref?: OrderRef; cancelled?: boolean }): Promise<Result<Outcome>>
-  recover(): Promise<Result<Outcome>>
+  verify(ref: OrderRef): Promise<Result<Outcome>>
+  /** Null if no checkout is open. */
+  recover(): Promise<Result<Outcome | null>>
   subscribe(listener: (state: CheckoutState) => void): () => void
 }
 
 type CheckoutState =
-  | 'idle' | 'preparing' | 'submitting'
-  | 'challenging' | 'verifying'
+  | 'idle' | 'preparing' | 'submitting' | 'verifying'
   | Outcome['state'] | 'error'
 
 declare function createClient(options: {
@@ -214,14 +202,17 @@ declare function createClient(options: {
   verificationApi: URL
   fetch: typeof fetch
   session: SessionStorage
-  now: () => number
   randomId: () => string
-  allowedPaymentHosts: Readonly<Record<string, readonly string[]>>
 }): {
   cart: CartApi
   checkout: CheckoutApi
 }
 ```
+
+Stage 6 adds the payment result, `interpret()`, the actions `redirect` and `challenge`, their states and `allowedPaymentHosts`. Before card payments work, stage 6 must also solve two lockouts:
+
+- If a card order never leaves the browser, the server has no proof of that. The cart then stays locked until its token expires.
+- If the shop deletes the order of an open attempt, the status request returns 404 and the attempt stays open.
 
 ### Transport and cart
 
@@ -268,7 +259,7 @@ The minimum WooCommerce version is **11.3.1**. Before submission, read the insta
 
 Send the reviewed amount as a digits-only minor-unit string in `expected_total`. After the client comparison, the server rejects only increases. If `woocommerce_rest_checkout_total_mismatch` occurs, refresh and require confirmation. On `woocommerce_rest_checkout_order_locked` or `woocommerce_rest_checkout_session_changed`, enter `unknown`. Another checkout may be processing.
 
-After dispatch, treat network loss, unreadable responses and ambiguous errors as `unknown`. A generic payment error cannot establish rejection. Never automatically retry checkout, even after authentication errors. On timeout, enter `unknown` and keep the late response handler. Match updates by attempt ID. Never unlock on elapsed time. Across devices or storage resets, browser coordination cannot guarantee exactly-once execution.
+Only an allowlist of server codes proves a rejection before the payment. After dispatch, treat network loss, unreadable responses and ambiguous errors as `unknown`. A generic payment error cannot establish rejection. Never automatically retry checkout, even after authentication errors. On timeout, enter `unknown` and keep the late response handler. Match updates by attempt ID. Never unlock on elapsed time. Across devices or storage resets, browser coordination cannot guarantee exactly-once execution.
 
 ### Recovery and verification
 
@@ -276,11 +267,14 @@ After reload or tab closure, restore the shared attempt. If it contains a refere
 
 - If a valid `order_id` and `order_key` exist, persist them together and verify. Only eligible drafts or reusable unpaid orders are available here. Reuse depends on cart and session checks.
 - If the response has zero ID and an empty key, refresh the same session's cart. Only a confirmed empty cart yields `check-email`.
+- If the session expired, end the attempt with `check-email`, because the server finished all its requests long ago.
 - Otherwise remain `unknown`. If recovery stays inconclusive, request merchant reconciliation.
 
-Before analytics starts, consume return credentials and strip sensitive URL parameters. If references conflict, reject the return. Without an explicit reference, use the stored one. Treat `cancelled` as a hint only. Invalid credentials stop verification without releasing the attempt.
+Bank transfers and free orders are the exception, because no gateway can charge the customer. If all four checks in seven seconds find no order and a filled cart, `recover()` ends the attempt with `order-not-placed`. If the order exists and all four checks show that its payment never started, `recover()` ends the attempt with `payment-not-started`. The next try reuses that order.
 
-Require the expected gateway. If evidence conflicts or the order is still a draft, keep `unknown`. For `paid`, require `processing` or `completed` and `needs_payment === false`. Map bank transfer `on-hold` to `awaiting-transfer` and online `on-hold` to `pending`. Preserve verified `failed`, `cancelled` and `refunded` separately. Never infer success from storage, redirects or SDK results.
+Before analytics starts, consume return credentials and strip sensitive URL parameters. If an explicit reference differs from the stored one, show that order and leave the attempt alone. Invalid credentials stop verification without releasing the attempt.
+
+For an open attempt, require the expected gateway before any claim except `failed`, `cancelled` and `refunded`. If evidence conflicts or the order is still a draft, keep `unknown`. For `paid`, require `processing` or `completed` and `needs_payment === false`. Map bank transfer `on-hold` to `awaiting-transfer` and online `on-hold` to `pending`. Preserve verified `failed`, `cancelled` and `refunded` separately. Never infer success from storage, redirects or SDK results.
 
 After confirmation, refresh the cart. Retire only the matching revision. If ownership is uncertain, skip destructive cleanup. Cleanup failure cannot reverse a verified outcome.
 
@@ -319,7 +313,7 @@ Each stage adds a required CI check. Keep earlier checks running. Package paths 
 | 2. Transport | `core/src/{transport,queue,session,money,errors}.ts` | Lazy sessions, ordered writes, validated money and bounded reads | `pnpm test:transport` |
 | 3. Cart | `core/src/{client,cart,cart-contents}.ts` | Complete summaries, serialized mutations and conflict recovery | `pnpm test:cart` |
 | 4. WordPress | `wp/tresen.php`, `wp/tresen/{config,cors,returns,status}.php`, `wp/tests/` | PHPUnit setup, version probe, protected totals and safe returns | `pnpm test:php` |
-| 5. Checkout | `core/src/checkout/`, `core/src/payments/bacs.ts`, `tests/contract/`, `compose.yaml` | Version gate, client checks in both directions, server rejection of increases, verified transfer and lost-response recovery | `pnpm test:contract` |
+| 5. Checkout | `core/src/checkout/`, `core/src/payments/bacs.ts`, `tests/contract/` | Version gate, client checks in both directions, server rejection of increases, verified transfer and lost-response recovery | `pnpm test:contract` |
 | 6. Stripe | `core/src/payments/stripe.ts`, sandbox suite | Explicit declines allow retry. After `completed`, `pending` stays locked. | `pnpm test:stripe` |
 | 7. Nuxt | `nuxt/src/`, `examples/nuxt/`, integration docs | SSR isolation, cross-tab recovery, SDK lifecycle and safe old returns | `pnpm test:nuxt` |
 

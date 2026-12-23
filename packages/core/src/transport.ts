@@ -56,13 +56,14 @@ const RETRYABLE = new Set([502, 503, 504])
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 const PATH = /^(?:\/[a-z0-9_-]+)+$/
 
-function baseUrl(storeApi: URL): string {
-  const local = storeApi.protocol === 'http:' && LOCAL_HOSTS.has(storeApi.hostname)
-  if (storeApi.protocol !== 'https:' && !local) throw new TypeError('storeApi must use HTTPS')
-  if (storeApi.username || storeApi.password || storeApi.search || storeApi.hash) {
-    throw new TypeError('storeApi must not contain credentials, a query or a fragment')
+/** Checks a base URL and removes trailing slashes. */
+export function baseUrl(name: string, url: URL): string {
+  const local = url.protocol === 'http:' && LOCAL_HOSTS.has(url.hostname)
+  if (url.protocol !== 'https:' && !local) throw new TypeError(`${name} must use HTTPS`)
+  if (url.username || url.password || url.search || url.hash) {
+    throw new TypeError(`${name} must not contain credentials, a query or a fragment`)
   }
-  return storeApi.href.replace(/\/+$/, '')
+  return url.href.replace(/\/+$/, '')
 }
 
 function assertPath(path: string): void {
@@ -81,7 +82,7 @@ function deliveryOf(status: number): Delivery {
 }
 
 export function createTransport(options: TransportOptions): Transport {
-  const base = baseUrl(options.storeApi)
+  const base = baseUrl('storeApi', options.storeApi)
   const { fetch, sessions, readTimeoutMs = 10_000, writeTimeoutMs = 30_000 } = options
   const enqueue = createQueue()
 

@@ -309,7 +309,12 @@ PayPal is stage 8. The gateway 4.2.3 creates the PayPal order inside the checkou
 - The gateway saves the ID of the PayPal order only after the return, so the plugin saves it at the creation.
 - PayPal cannot end an order that nobody approved. So `cancel()` closes the order in WooCommerce, and the plugin must refuse every later capture of a closed order, from the return page and from a webhook.
 - If the capture times out, the gateway marks the order as `failed` although PayPal can have the money. So `confirm()` asks PayPal before the client reports `failed`.
-- `cancel()` and `confirm()` hold the processing lock of the gateway.
+- The plugin stores that ID in its own field. With the ID in the field of the gateway, a webhook or the next checkout request can capture an old PayPal order.
+- The next checkout request for the same order must not capture an older approval, because the gateway first changes the PayPal order to the new amount and ignores a failure of that change.
+- The gateway has two locks, one for the order in WooCommerce and one for the PayPal order. `cancel()` and `confirm()` respect both. If a lock is busy, the return page still reports success, so the client must ask for the status.
+- The filter `woocommerce_paypal_payments_before_order_process` can refuse a capture from the return page, a webhook and the next checkout request. The return page captures an order with the status `CREATED` directly, without the filter and the locks, so that path needs its own guard.
+- Tresen supports only the intent `CAPTURE`. With `AUTHORIZE`, a later change of the order status moves the money.
+- The Ajax endpoints of the PayPal buttons have their own captures. Read them before the build.
 
 For PayPal Payments (`ppcp-gateway`), bind the advertised ID. Obtain fresh reCAPTCHA tokens per attempt and support explicit v2 challenges. Report missing approval redirects. After confirmed cancellation, restore the matching cart without overwriting newer items.
 

@@ -23,16 +23,17 @@ export interface WalletButtonOptions {
   element?: StripeExpressCheckoutElementOptions
 }
 
-/** Stripe counts these currencies in hundredths, although they have no smaller unit. */
-const SPECIAL = new Set(['ISK', 'UGX'])
+/** Stripe counts these currencies in whole units: https://docs.stripe.com/currencies#zero-decimal */
+const WHOLE = new Set(['BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA', 'PYG', 'RWF', 'VND', 'VUV', 'XAF', 'XOF', 'XPF'])
+/** Stripe has more rules for these amounts: three decimals, or hundredths that must be zero. */
+const REFUSED = new Set(['BHD', 'JOD', 'KWD', 'OMR', 'TND', 'ISK', 'UGX'])
 
 /**
  * WooCommerce and Stripe can count a currency in different units. Then the wallet would show a
  * wrong amount, so this returns null and the shop offers no wallet.
  */
 export function walletAmount({ amount, currency, minorUnit }: Money): { amount: number; currency: string } | null {
-  const digits = new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits
-  if (amount <= 0 || digits !== minorUnit || digits === 3 || SPECIAL.has(currency)) return null
+  if (amount <= 0 || REFUSED.has(currency) || minorUnit !== (WHOLE.has(currency) ? 0 : 2)) return null
   return { amount, currency: currency.toLowerCase() }
 }
 
@@ -68,15 +69,22 @@ export function createWalletButton({ stripe, cart, approve, report, element = {}
     reviewed = null
     const wallet = event.expressPaymentType
     if (!approved || (wallet !== 'apple_pay' && wallet !== 'google_pay')) return event.paymentFailed({ reason: 'fail' })
+    let payment: WalletApproval['payment']
     try {
       const { error: invalid } = await elements.submit()
       const created = invalid ? { error: invalid } : await stripe.createPaymentMethod({ elements })
       if (created.error) return event.paymentFailed({ reason: 'invalid_payment_data' })
-      const result = await approve({ reviewed: approved, payment: stripeCard({ stripe, wallet, createPaymentMethod: async () => created }) })
-      if (!result.ok || result.value.state === 'failed') event.paymentFailed({ reason: 'fail' })
+      payment = stripeCard({ stripe, wallet, createPaymentMethod: async () => created })
     } catch (error) {
       console.error(error)
-      event.paymentFailed({ reason: 'fail' })
+      return event.paymentFailed({ reason: 'fail' })
+    }
+    try {
+      const result = await approve({ reviewed: approved, payment })
+      if (!result.ok || result.value.state === 'failed' || result.value.state === 'cancelled') event.paymentFailed({ reason: 'fail' })
+    } catch (error) {
+      // The payment can be complete, so the wallet must not report a failure.
+      console.error(error)
     }
   })
 

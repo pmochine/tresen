@@ -20,23 +20,25 @@ export function useTresenWallet(
   const { cart, pending } = useTresenCart()
   const { open } = useTresenCheckout()
   const status = ref<WalletStatus>('loading')
+  let stripe: Awaited<ReturnType<typeof openStripe>> = null
   let button: WalletButton | null = null
   let timer: ReturnType<typeof setTimeout> | undefined
   let gone = false
+
+  const current = () => (open.value || pending.value ? null : cart.value)
 
   function report(next: WalletStatus): void {
     clearTimeout(timer)
     status.value = next
   }
 
-  onMounted(async () => {
-    timer = setTimeout(() => { status.value = 'failed' }, PATIENCE_MS)
+  // While the cart is locked, this waits for the next change.
+  function show(): void {
+    if (button || gone || !stripe || !container.value || !current()) return
     try {
-      const stripe = await openStripe(stripeKey)
-      if (gone || !stripe || !container.value) return
       button = createWalletButton({
         stripe, approve, report, element,
-        cart: () => (open.value || pending.value ? null : cart.value),
+        cart: current,
       })
       if (button) button.mount(container.value)
       else report('unavailable')
@@ -44,8 +46,20 @@ export function useTresenWallet(
       report('failed')
       console.error(error)
     }
+  }
+
+  onMounted(async () => {
+    timer = setTimeout(() => { status.value = 'failed' }, PATIENCE_MS)
+    try {
+      stripe = await openStripe(stripeKey)
+      if (stripe && !current()) clearTimeout(timer)
+      show()
+    } catch (error) {
+      report('failed')
+      console.error(error)
+    }
   })
-  watch([cart, pending], () => button?.update())
+  watch([cart, pending, open], () => { button ? button.update() : show() })
   onBeforeUnmount(() => {
     gone = true
     clearTimeout(timer)

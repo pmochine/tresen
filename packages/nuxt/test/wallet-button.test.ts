@@ -65,10 +65,21 @@ describe('wallet button', () => {
   it.each<[string, Result<Outcome>]>([
     ['a refused order', { ok: false, error: { kind: 'conflict', code: 'cart-changed' } }],
     ['a failed payment', { ok: true, value: { state: 'failed', orderId: 7, total: money(1), extra: {} } }],
+    ['a cancelled order', { ok: true, value: { state: 'cancelled', orderId: 7, total: money(1), extra: {} } }],
   ])('tells the wallet about %s', async (_name, outcome) => {
     const { click, confirm } = setup(outcome)
     await click()
     expect((await confirm()).paymentFailed).toHaveBeenCalled()
+  })
+
+  it('reports no failure if the shop breaks after the payment', async () => {
+    const { approve, click, confirm } = setup()
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    approve.mockRejectedValueOnce(new Error('navigation'))
+    await click()
+    expect((await confirm()).paymentFailed).not.toHaveBeenCalled()
+    expect(log).toHaveBeenCalled()
+    log.mockRestore()
   })
 
   it('sends no order without a payment method or for another button of Stripe', async () => {
@@ -100,7 +111,9 @@ describe('wallet button', () => {
   it('refuses amounts that Stripe can read in another unit', () => {
     expect(walletAmount(money(1785))).toEqual({ amount: 1785, currency: 'eur' })
     expect(walletAmount(money(500, 'JPY', 0))).toEqual({ amount: 500, currency: 'jpy' })
-    for (const total of [money(0), money(18, 'EUR', 0), money(50000, 'JPY', 2), money(500, 'ISK', 0), money(1000, 'KWD', 3)]) {
+    expect(walletAmount(money(500000, 'HUF', 2))).toEqual({ amount: 500000, currency: 'huf' })
+    expect(walletAmount(money(500, 'MGA', 0))).toEqual({ amount: 500, currency: 'mga' })
+    for (const total of [money(0), money(5000, 'HUF', 0), money(500, 'MGA', 2), money(500, 'COP', 0), money(18, 'EUR', 0), money(50000, 'JPY', 2), money(500, 'ISK', 0), money(1000, 'KWD', 3)]) {
       expect(walletAmount(total)).toBeNull()
     }
   })

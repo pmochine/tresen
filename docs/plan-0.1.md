@@ -30,6 +30,7 @@ interface Money {
 }
 
 interface Session {
+  id: string
   token: string
   revision: string
   cartRevision: string
@@ -202,7 +203,9 @@ declare function createClient(options: {
 - Set `cache: 'no-store'` on every request. Bound reads and cart writes separately. Retry transient reads at most once. Never replay writes.
 - Validate every response. Reject malformed amounts, unsafe integers and invalid currency precision. Use integer minor units throughout. Preserve zero and three decimal places. Shops format amounts.
 - Expose stable codes and field identifiers for localization. Treat `serverMessage` as untrusted plain text. Never render it as HTML.
-- Serialize mutations, refreshes and checkout. Coalesce equivalent reads. Keep the queue usable after rejection. Order token updates and cart snapshots independently. Discard stale responses against the persisted session revision.
+- Serialize mutations, refreshes and checkout. Coalesce equivalent reads. Keep the queue usable after rejection. Order token updates and cart snapshots independently. When the server renews the token, keep `Session.id`. If the stored `Session.id` changed during a request, discard the response.
+- If a token expires, the server answers with a new, empty cart. Compare the `user_id` claim of both tokens. If it differs, store nothing and return `cart-token-expired`. Without an attempt, the cart layer can start a new session with a new ID. With an attempt, never replace the session.
+- Classify every failed write as `not-sent`, `rejected` or `unknown`. A `409` from checkout can mean that another checkout runs, so checkout must decide by the error code. After a write timeout, hold the queue until the reply arrives or a second limit ends.
 - Before absolute quantity changes or removal, refresh and reject stale quantities. If a `409` contains a valid cart, adopt it.
 
 Core creates all revisions locally with `randomId()`. The Store API supplies none.
@@ -285,10 +288,10 @@ Each stage adds a required CI check. Keep earlier checks running. Package paths 
 
 | Stage | Files | Acceptance | Proposed command |
 |---|---|---|---|
-| 1. Workspace | Manifests, TypeScript and CI configuration | Node 26, strict TypeScript, MIT metadata, Vitest, PHPUnit and framework-free core imports | `pnpm check` |
-| 2. Transport | `core/src/{client,session,money,errors}.ts` | Lazy sessions, ordered writes, validated money and bounded reads | `pnpm test:transport` |
-| 3. Cart | `core/src/{cart,queue,revision}.ts` | Complete summaries, serialized mutations and conflict recovery | `pnpm test:cart` |
-| 4. WordPress | `wp/{loader,config,cors,returns,status}.php`, `wp/tests/` | Version probe, protected totals and safe returns | `pnpm test:php` |
+| 1. Workspace | Manifests, TypeScript and CI configuration | Node 26, strict TypeScript, MIT metadata, Vitest and framework-free core imports | `pnpm check` |
+| 2. Transport | `core/src/{transport,queue,session,money,errors}.ts` | Lazy sessions, ordered writes, validated money and bounded reads | `pnpm test:transport` |
+| 3. Cart | `core/src/{client,cart,revision}.ts` | Complete summaries, serialized mutations and conflict recovery | `pnpm test:cart` |
+| 4. WordPress | `wp/{loader,config,cors,returns,status}.php`, `wp/tests/` | PHPUnit setup, version probe, protected totals and safe returns | `pnpm test:php` |
 | 5. Checkout | `core/src/checkout/`, `core/src/payments/bacs.ts`, `tests/contract/`, `compose.yaml` | Version gate, client checks in both directions, server rejection of increases, verified transfer and lost-response recovery | `pnpm test:contract` |
 | 6. Stripe | `core/src/payments/stripe.ts`, sandbox suite | Explicit declines allow retry. After `completed`, `pending` stays locked. | `pnpm test:stripe` |
 | 7. Nuxt | `nuxt/src/`, `examples/nuxt/`, integration docs | SSR isolation, cross-tab recovery, SDK lifecycle and safe old returns | `pnpm test:nuxt` |

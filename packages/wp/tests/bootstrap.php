@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 // Small stand-ins for WordPress and WooCommerce. The contract tests use the real ones.
 
+require_once __DIR__ . '/stripe-fakes.php';
+
 define('ABSPATH', __DIR__);
 
 final class Fake
@@ -39,6 +41,7 @@ class WC_Order
         private string $total = '19.99',
         private ?object $date_paid = null,
         private array $meta = [],
+        private string $gateway = 'bacs',
     ) {
     }
 
@@ -51,7 +54,9 @@ class WC_Order
     public function delete_meta_data(string $name): void { unset($this->meta[$name]); }
     public function get_date_paid(): ?object { return $this->date_paid; }
     public function get_currency(): string { return 'EUR'; }
-    public function get_payment_method(): string { return 'bacs'; }
+    public function get_payment_method(): string { return $this->gateway; }
+    public function has_status(string|array $status): bool { return in_array($this->status, (array) $status, true); }
+    public function update_status(string $status, string $note = ''): void { $this->status = $status; }
     public function needs_payment(): bool { return $this->status === 'pending'; }
 }
 
@@ -61,12 +66,28 @@ final class WC_Order_Refund
 
 final class WP_REST_Request
 {
-    public function __construct(private mixed $body = null, private ?string $origin = null)
+    public function __construct(
+        private mixed $body = null,
+        private ?string $origin = null,
+        private string $method = 'POST',
+        private string $route = '/wc/store/v1/checkout',
+    ) {
+    }
+
+    public function get_method(): string { return $this->method; }
+    public function get_route(): string { return $this->route; }
+    public function get_param(string $name): mixed { return $this->body[$name] ?? null; }
+    public function get_header(string $name): ?string { return $name === 'origin' ? $this->origin : null; }
+    public function get_json_params(): mixed { return $this->body; }
+}
+
+final class WP_Error
+{
+    public function __construct(private string $code, public string $message = '', public array $data = [])
     {
     }
 
-    public function get_header(string $name): ?string { return $name === 'origin' ? $this->origin : null; }
-    public function get_json_params(): mixed { return $this->body; }
+    public function get_error_code(): string { return $this->code; }
 }
 
 final class WP_REST_Response
@@ -99,6 +120,8 @@ function do_action(string $hook, mixed ...$arguments): void
     }
 }
 
+function is_wp_error(mixed $value): bool { return $value instanceof WP_Error; }
+
 /** @param array<string, mixed> $options */
 function register_rest_route(string $namespace, string $path, array $options): void { Fake::$routes[$namespace . $path] = $options; }
 function current_user_can(string $capability): bool { return Fake::$admin && $capability === 'manage_options'; }
@@ -108,6 +131,6 @@ function get_query_var(string $name): mixed { return $name === 'order-received' 
 function wc_get_order(int $id): object|false { return Fake::$orders[$id] ?? false; }
 function wc_get_price_decimals(): int { return Fake::$decimals; }
 
-foreach (['config', 'cors', 'returns', 'status'] as $file) {
+foreach (['config', 'cors', 'returns', 'status', 'attempts', 'stripe'] as $file) {
     require_once dirname(__DIR__) . "/tresen/{$file}.php";
 }

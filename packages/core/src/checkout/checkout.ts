@@ -1,20 +1,31 @@
 import { customerBody, type Cart, type CartTasks, type Customer } from '../cart.ts'
-import { fail, isRecord, ok, type Result } from '../errors.ts'
+import { fail, ok, type Result } from '../errors.ts'
 import type { Attempt, OrderRef, SessionStore } from '../session.ts'
 import type { Requests, Transport, WriteResult } from '../transport.ts'
 import type { Orders } from './orders.ts'
 import { interpretOrder, isChargeless, isFinal, isUntouched, type Outcome } from './outcome.ts'
+import { parsePlacement, type PaymentResult, type Placement } from './placement.ts'
 
 export interface PaymentData {
   data: readonly { key: string; value: string | boolean }[]
   extensions?: Readonly<Record<string, unknown>>
 }
 
+/**
+ * What must happen after the server accepted the order. `run` starts the dialog of the
+ * payment provider, for example 3D Secure. If its result is not clear, it must reject.
+ */
+export type PaymentAction =
+  | { kind: 'verify' }
+  | { kind: 'challenge'; run(): Promise<'completed' | 'declined'> }
+
 export interface PaymentAdapter {
   /** The ID of the payment gateway in WooCommerce. */
   readonly gateway: string
   /** Runs before the order leaves. It must not call the cart, because the checkout holds the queue. */
   prepare(customer: Customer, cart: Cart): Promise<Result<PaymentData>>
+  /** Reads the answer of the gateway. Without this method, the checkout only verifies the order. */
+  interpret?(result: PaymentResult, orderId: number): PaymentAction
 }
 
 export interface CheckoutInput {
@@ -25,52 +36,35 @@ export interface CheckoutInput {
 }
 
 export type CheckoutState =
-  | 'idle' | 'preparing' | 'submitting' | 'verifying' | Outcome['state'] | 'error'
+  | 'idle' | 'preparing' | 'submitting' | 'challenging' | 'verifying' | Outcome['state'] | 'error'
 
 export interface CheckoutApi {
-  /** Places the order. After an error with `delivery: 'unknown'` or the state `unknown`, call `recover()`. */
+  /** Places the order. After the state `unknown` or `pending`, call `recover()` or `cancel()`. */
   submit(input: CheckoutInput): Promise<Result<Outcome>>
   /** Reads one order, for example on the confirmation page. */
   verify(ref: OrderRef): Promise<Result<Outcome>>
   /** Continues an open checkout after a reload or a lost reply. Returns null if there is none. */
   recover(): Promise<Result<Outcome | null>>
+  /**
+   * Stops an open checkout, for example after the customer closed the 3D Secure dialog. The
+   * cart opens again only if the payment provider confirms it. Returns null if there is none.
+   */
+  cancel(): Promise<Result<Outcome | null>>
   /** Reports the current state and every change. Returns a function that ends this. */
   subscribe(listener: (state: CheckoutState) => void): () => void
 }
 
-/** The server sends these codes only before it starts a payment. Every other failure stays unknown. */
-const REJECTED_BEFORE_PAYMENT = new Set([
-  'cart-token-expired',
-  'rest_invalid_json', 'rest_invalid_param', 'rest_missing_callback_param', 'rate_limit_exceeded',
-  'woocommerce_rest_missing_nonce', 'woocommerce_rest_invalid_nonce',
-  'woocommerce_rest_guest_checkout_disabled',
-  'woocommerce_rest_checkout_total_mismatch',
-  'woocommerce_rest_checkout_missing_payment_method', 'woocommerce_rest_checkout_payment_method_disabled',
-  'woocommerce_rest_checkout_custom_validation_error',
-  'woocommerce_rest_cart_item_error', 'woocommerce_rest_cart_coupon_error',
-  'woocommerce_rest_cart_coupon_errors', 'woocommerce_rest_order_coupon_errors', 'woocommerce_rest_coupon_reserve_failed',
-  'woocommerce_rest_product_out_of_stock', 'woocommerce_rest_product_partially_out_of_stock',
-  'woocommerce_rest_product_not_purchasable', 'woocommerce_rest_product_too_many_in_cart', 'woocommerce_rest_out_of_stock',
-  'woocommerce_product_out_of_stock', 'woocommerce_product_not_enough_stock',
-  'woocommerce_rest_checkout_order_address_change_not_allowed', 'woocommerce_rest_checkout_payment_required',
-  'woocommerce_rest_missing_email_address', 'woocommerce_rest_invalid_email_address',
-  'woocommerce_rest_invalid_address', 'woocommerce_rest_invalid_address_country',
-  'woocommerce_rest_invalid_shipping_option',
-])
+/** What is known about an attempt besides the stored session. */
+interface Evidence {
+  /** The answer to the order request, if it was an error or got lost. */
+  failure?: Extract<WriteResult<Placement>, { ok: false }>
+  /** End a payment that is still open. */
+  stop?: boolean
+}
 
+const ATTEMPT_ID = /^[A-Za-z0-9-]{32,64}$/
 const WAITS_MS = [0, 1_000, 2_000, 4_000]
 const wait = (milliseconds: number) => new Promise<void>((resolve) => { setTimeout(resolve, milliseconds) })
-const UNKNOWN: Outcome = { state: 'unknown' }
-
-/** Returns null if the server knows no order for this session. */
-function parseReference(body: unknown): Result<OrderRef | null> {
-  if (!isRecord(body)) return fail('protocol', 'invalid-order-reference')
-  const { order_id: id, order_key: key } = body
-  if (id === 0 && key === '') return ok(null)
-  return typeof id === 'number' && Number.isSafeInteger(id) && id > 0 && typeof key === 'string' && key !== ''
-    ? ok({ id, key })
-    : fail('protocol', 'invalid-order-reference')
-}
 
 /** Finds a reason to ask the customer again before anything is sent. */
 function objection(cart: Cart, { payment, reviewed }: CheckoutInput): Result<null> {
@@ -127,64 +121,114 @@ export function createCheckout(
     }
   }
 
-  /** Ends the attempt. The refresh runs on its own, because the customer must not wait for it. */
-  async function finish(sessionId: string, attempt: Attempt): Promise<void> {
+  /** Opens the cart again. The refresh runs on its own, because the customer must not wait for it. */
+  async function reopen(sessionId: string, attempt: Attempt): Promise<void> {
     await sessions.release(sessionId, attempt.id)
     void transport.run(cart.load).catch(() => undefined)
   }
 
-  /** `untouched` is true only if every single check found that the payment never started. */
-  async function poll(ref: OrderRef, gateway?: string): Promise<Result<{ outcome: Outcome; untouched: boolean }>> {
+  async function finish(sessionId: string, attempt: Attempt, outcome: Outcome): Promise<void> {
+    // The gateway does not always empty the cart, so a paid cart could be ordered again.
+    const reusable = outcome.state === 'failed' || outcome.state === 'cancelled'
+    await (reusable ? reopen(sessionId, attempt) : sessions.retire(sessionId, attempt.id))
+  }
+
+  /**
+   * Asks the server until the result is final. An order counts as gone only if every answer says so.
+   * `untouched` is true only if every single check found that the payment never started.
+   */
+  async function poll(ref: OrderRef, gateway?: string, stop = false): Promise<Result<{ outcome: Outcome; untouched: boolean }>> {
     enter('verifying')
     let outcome: Outcome = { state: 'unknown', orderId: ref.id }
+    const canCharge = gateway !== undefined && !isChargeless(gateway)
     let untouched = true
+    let gone: Extract<Result<never>, { ok: false }> | null = null
+    let answers = 0
+    let next = orders.read
     for (const milliseconds of WAITS_MS) {
       if (milliseconds > 0) await wait(milliseconds)
-      const order = await orders.read(ref)
+      const order = await next(ref)
+      next = orders.read
       if (!order.ok) {
-        if (order.error.kind === 'invalid-reference') return order
+        if (order.error.kind === 'invalid-reference') {
+          if (gateway === undefined) return order
+          gone = order
+        } else answers += 1
         untouched = false
         continue
       }
+      answers += 1
       outcome = interpretOrder(order.value, gateway)
       untouched &&= isUntouched(order.value)
+      // After a timeout, an order can look unpaid although the payment provider has the money.
+      if (outcome.state === 'failed' && canCharge) {
+        const confirmed = await orders.confirm(ref)
+        outcome = confirmed.ok ? interpretOrder(confirmed.value, gateway) : { state: 'unknown', orderId: ref.id }
+      }
       if (isFinal(outcome)) break
+      if (outcome.state === 'pending' && canCharge && milliseconds < 2_000) next = stop ? orders.cancel : orders.confirm
     }
+    if (gone && answers === 0) return gone
     return ok({ outcome, untouched })
   }
 
-  async function verifyAttempt(sessionId: string, attempt: Attempt, ref: OrderRef): Promise<Result<Outcome>> {
-    const polled = await poll(ref, attempt.gateway)
-    if (!polled.ok) return polled
+  async function verifyAttempt(
+    sessionId: string, attempt: Attempt, ref: OrderRef, { failure, stop }: Evidence = {},
+  ): Promise<Result<Outcome>> {
+    // After an error the gateway offers no way to continue this payment.
+    const polled = await poll(ref, attempt.gateway, stop || failure?.delivery === 'rejected')
+    if (!polled.ok) {
+      if (polled.error.kind !== 'invalid-reference') return polled
+      await reopen(sessionId, attempt)
+      return ok({ state: 'check-email' })
+    }
     const { outcome, untouched } = polled.value
-    if (isFinal(outcome)) await finish(sessionId, attempt)
-    if (!isFinal(outcome) && untouched && isChargeless(attempt.gateway)) {
-      await finish(sessionId, attempt)
+    if (isFinal(outcome)) {
+      await finish(sessionId, attempt, outcome)
+      const serverMessage = failure?.error.serverMessage
+      return ok(outcome.state === 'failed' && serverMessage ? { ...outcome, serverMessage } : outcome)
+    }
+    if (untouched && isChargeless(attempt.gateway)) {
+      await reopen(sessionId, attempt)
       return fail('gateway', 'payment-not-started')
     }
     return ok(outcome)
   }
 
-  /** Decides what a reply to the order means, also if it arrives after the timeout. */
-  async function settle(
-    sessionId: string, attemptId: string, reply: WriteResult<OrderRef | null>,
-  ): Promise<Result<OrderRef | null>> {
-    // A declined payment has an error status, but its body still names the order.
-    const parsed = reply.ok ? reply : parseReference(reply.body)
-    if (parsed.ok && parsed.value) {
-      await sessions.attachRef(sessionId, attemptId, parsed.value)
-      return parsed
+  /** Asks the server what became of an order request without a usable answer. */
+  async function resolve(sessionId: string, attempt: Attempt, evidence: Evidence = {}): Promise<Result<Outcome>> {
+    enter('verifying')
+    const { failure } = evidence
+    let missing = 0
+    for (const milliseconds of WAITS_MS) {
+      if (milliseconds > 0) await wait(milliseconds)
+      const found = await orders.attempt(attempt.id)
+      if (!found.ok) continue
+      const { state: progress, ref } = found.value
+      if (ref) {
+        await sessions.attachRef(sessionId, attempt.id, ref)
+        return verifyAttempt(sessionId, attempt, ref, evidence)
+      }
+      if (progress === 'started') continue
+      if (progress === 'missing') {
+        missing += 1
+        continue
+      }
+      await reopen(sessionId, attempt)
+      const delivery = progress === 'closed' ? 'not-sent' : 'rejected'
+      return failure
+        ? cart.explain({ ...failure, delivery, error: { ...failure.error, delivery } }, sessionId)
+        : fail('transport', 'order-not-placed', { delivery })
     }
-    const rejected = !reply.ok && (reply.delivery === 'not-sent'
-      || (reply.delivery === 'rejected' && REJECTED_BEFORE_PAYMENT.has(reply.error.code)))
-    if (!rejected) return ok(null)
-    await sessions.release(sessionId, attemptId)
-    return cart.explain(reply, sessionId)
+    // The order can be unreadable for a moment, so only the same answer every time counts.
+    if (missing < WAITS_MS.length) return ok({ state: 'unknown' })
+    await reopen(sessionId, attempt)
+    return ok({ state: 'check-email' })
   }
 
   async function send(
     requests: Requests, input: CheckoutInput,
-  ): Promise<Result<{ sessionId: string; attempt: Attempt; ref: OrderRef | null }>> {
+  ): Promise<Result<{ sessionId: string; attempt: Attempt; reply: WriteResult<Placement> }>> {
     const current = await cart.customer(requests, input.customer)
     if (!current.ok) return current
     const objected = objection(current.value, input)
@@ -196,12 +240,15 @@ export function createCheckout(
       : ok<PaymentData>({ data: [] })
     if (!payment.ok) return { ok: false, error: { ...payment.error, delivery: 'not-sent' } }
 
+    const attemptId = randomId()
+    // The server refuses other IDs, and a weak one lets strangers find the order.
+    if (!ATTEMPT_ID.test(attemptId)) return fail('protocol', 'invalid-random-id', { delivery: 'not-sent' })
     const session = await sessions.read()
     if (!session.ok) return { ok: false, error: { ...session.error, delivery: 'not-sent' } }
     if (!session.value) return fail('session', 'session-replaced', { delivery: 'not-sent' })
     const sessionId = session.value.id
     const attempt: Attempt = {
-      id: randomId(), revision: input.reviewed.revision, gateway: needsPayment ? input.payment.gateway : '',
+      id: attemptId, revision: input.reviewed.revision, gateway: needsPayment ? input.payment.gateway : '',
     }
     const reserved = await sessions.reserve(sessionId, attempt)
     if (!reserved.ok) return { ok: false, error: { ...reserved.error, delivery: 'not-sent' } }
@@ -212,9 +259,24 @@ export function createCheckout(
       expected_total: String(input.reviewed.total.amount),
       ...(needsPayment ? { payment_method: attempt.gateway, payment_data: payment.value.data } : {}),
       ...(payment.value.extensions ? { extensions: payment.value.extensions } : {}),
-    }, parseReference, async (late) => { await settle(sessionId, attempt.id, late) })
-    const settled = await settle(sessionId, attempt.id, reply)
-    return settled.ok ? ok({ sessionId, attempt, ref: settled.value }) : settled
+      tresen_attempt: attempt.id,
+    }, parsePlacement, async (late) => {
+      if (late.ok) await sessions.attachRef(sessionId, attempt.id, late.value.ref)
+    })
+    return ok({ sessionId, attempt, reply })
+  }
+
+  /** Returns true if the payment must end, because the customer or the bank declined it. */
+  async function challenge(action: PaymentAction): Promise<boolean> {
+    if (action.kind === 'verify') return false
+    enter('challenging')
+    try {
+      return await action.run() === 'declined'
+    } catch (error) {
+      // The result is not clear, so only the server can answer.
+      console.error(error)
+      return false
+    }
   }
 
   async function place(input: CheckoutInput): Promise<Result<Outcome>> {
@@ -227,56 +289,23 @@ export function createCheckout(
 
     const sent = await transport.run((requests) => send(requests, input))
     if (!sent.ok) return sent
-    const { sessionId, attempt, ref } = sent.value
-    return ref ? verifyAttempt(sessionId, attempt, ref) : ok(UNKNOWN)
+    const { sessionId, attempt, reply } = sent.value
+    if (!reply.ok) return resolve(sessionId, attempt, { failure: reply })
+    const { ref, payment } = reply.value
+    await sessions.attachRef(sessionId, attempt.id, ref)
+    const action = attempt.gateway === '' ? undefined : input.payment.interpret?.(payment, ref.id)
+    const stop = action ? await challenge(action) : false
+    return verifyAttempt(sessionId, attempt, ref, { stop })
   }
 
-  type Clue = { kind: 'order'; ref: OrderRef } | { kind: 'ended' | 'expired' | 'cart-empty' | 'nothing' }
-
-  /** Collects evidence about an attempt whose reply never arrived. */
-  async function investigate(requests: Requests, attempt: Attempt): Promise<Result<Clue>> {
-    // This task waited for the order request, so a late reply can be in the session by now.
+  /** Runs with the open attempt, or returns null if there is none. */
+  const resume = (evidence: Evidence) => exclusive<Outcome | null>(async () => {
     const session = await sessions.read()
     if (!session.ok) return session
-    const stored = session.value?.attempt
-    if (stored?.id !== attempt.id) return ok({ kind: 'ended' })
-    if (stored.ref) return ok({ kind: 'order', ref: stored.ref })
-
-    const found = await requests.read('/checkout', parseReference)
-    // The session is gone, so the server finished every request of it long ago.
-    if (!found.ok) return found.error.code === 'cart-token-expired' ? ok({ kind: 'expired' }) : found
-    if (found.value) return ok({ kind: 'order', ref: found.value })
-    const current = await cart.load(requests)
-    if (!current.ok) return current
-    // Only a placed order empties the cart, because the attempt blocks every other change.
-    return ok({ kind: current.value.items.length === 0 ? 'cart-empty' : 'nothing' })
-  }
-
-  async function search(sessionId: string, attempt: Attempt): Promise<Result<Outcome | null>> {
-    enter('verifying')
-    let absent = true
-    for (const milliseconds of WAITS_MS) {
-      if (milliseconds > 0) await wait(milliseconds)
-      const clue = await transport.run((requests) => investigate(requests, attempt))
-      if (!clue.ok) {
-        absent = false
-        continue
-      }
-      switch (clue.value.kind) {
-        case 'ended': return ok(null)
-        case 'order':
-          await sessions.attachRef(sessionId, attempt.id, clue.value.ref)
-          return verifyAttempt(sessionId, attempt, clue.value.ref)
-        case 'expired':
-        case 'cart-empty':
-          await finish(sessionId, attempt)
-          return ok({ state: 'check-email' })
-      }
-    }
-    if (!absent || !isChargeless(attempt.gateway)) return ok(UNKNOWN)
-    await finish(sessionId, attempt)
-    return fail('gateway', 'order-not-placed')
-  }
+    if (!session.value?.attempt) return ok(null)
+    const { id, attempt } = session.value
+    return attempt.ref ? verifyAttempt(id, attempt, attempt.ref, evidence) : resolve(id, attempt, evidence)
+  })
 
   return {
     submit: ({ customer, payment, reviewed }) => {
@@ -298,13 +327,8 @@ export function createCheckout(
       return polled.ok ? ok(polled.value.outcome) : polled
     }),
 
-    recover: () => exclusive<Outcome | null>(async () => {
-      const session = await sessions.read()
-      if (!session.ok) return session
-      if (!session.value?.attempt) return ok(null)
-      const { id, attempt } = session.value
-      return attempt.ref ? verifyAttempt(id, attempt, attempt.ref) : search(id, attempt)
-    }),
+    recover: () => resume({}),
+    cancel: () => resume({ stop: true }),
 
     subscribe(listener) {
       listeners.add(listener)

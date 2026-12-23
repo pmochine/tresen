@@ -1,67 +1,13 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import type { Cart, Customer } from '../../packages/core/src/cart.ts'
-import { createClient, createMemoryStorage, type Result } from '../../packages/core/src/index.ts'
 import { bankTransfer } from '../../packages/core/src/payments/bacs.ts'
-
-const SHOP = 'http://localhost:8787'
-const ORIGIN = 'http://localhost:3000'
-const fixture = JSON.parse(process.env.FIXTURE ?? '') as { tea: number; voucher: number; changing: number; last: number }
-const address = { firstName: 'Test', lastName: 'Customer', address1: 'Street 1', city: 'Town', postcode: '10115', country: 'DE' }
-const customer: Customer = { billing: { ...address, email: 'customer@example.com' }, shipping: address }
-
-type Intercept = (method: string, path: string, send: () => Promise<Response>) => Promise<Response>
-
-/** A browser on the shop domain. `intercept` can lose requests and replies. */
-function visitor() {
-  const storage = createMemoryStorage()
-  const network: { intercept: Intercept } = { intercept: (_method, _path, send) => send() }
-  const browser = (async (input: string, init: RequestInit) => {
-    const headers = new Headers(init.headers)
-    headers.set('Origin', ORIGIN)
-    const path = new URL(input).pathname.replace('/wp-json', '')
-    return network.intercept(init.method ?? 'GET', path, async () => {
-      const response = await fetch(input, { ...init, headers })
-      // A browser hides the reply unless the server allows this origin.
-      if (response.headers.get('Access-Control-Allow-Origin') !== ORIGIN) throw new TypeError(`CORS blocked ${path}`)
-      return response
-    })
-  }) as typeof fetch
-  const open = () => createClient({
-    storeApi: new URL(`${SHOP}/wp-json/wc/store/v1`), verificationApi: new URL(`${SHOP}/wp-json/tresen/v1`),
-    fetch: browser, session: storage, randomId: () => crypto.randomUUID(),
-  })
-  return { ...open(), open, storage, network }
-}
-
-async function control(body: object = {}): Promise<number[]> {
-  const response = await fetch(`${SHOP}/wp-json/tresen-fixture/v1/control`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  })
-  return ((await response.json()) as { orders: number[] }).orders
-}
-
-function value<T>(result: Result<T>): T {
-  if (!result.ok) throw new Error(JSON.stringify(result.error))
-  return result.value
-}
-
-/** Fills the cart and sends the address, so the total is final. */
-async function filled(product = fixture.tea, quantity = 2) {
-  const shopper = visitor()
-  value(await shopper.cart.add(product, quantity))
-  const reviewed = value(await shopper.cart.customer(customer))
-  const submit = (cart: Cart = reviewed) => shopper.checkout.submit({ customer, payment: bankTransfer(), reviewed: cart })
-  return { ...shopper, reviewed, submit }
-}
-
-const isCheckout = (method: string, path: string) => method === 'POST' && path === '/wc/store/v1/checkout'
+import { control, filled, fixture, fixtureState, isCheckout, ORIGIN, SHOP, value } from './shop.ts'
 
 beforeEach(async () => { await control({ fault: '' }) })
 
 describe('cart', () => {
   it('handles items, coupons and shipping rates', async () => {
     const { cart, reviewed } = await filled()
-    expect(reviewed).toMatchObject({ needsShipping: true, needsPayment: true, gateways: ['bacs'], issues: [], total: { amount: 2975, currency: 'EUR', minorUnit: 2 } })
+    expect(reviewed).toMatchObject({ needsShipping: true, needsPayment: true, gateways: expect.arrayContaining(['bacs', 'stripe']), issues: [], total: { amount: 2975, currency: 'EUR', minorUnit: 2 } })
     expect(reviewed.rates).toHaveLength(2)
 
     const other = reviewed.rates.find((rate) => !rate.selected)!
@@ -137,7 +83,7 @@ describe('bank transfer', () => {
   })
 
   it('names the wrong field and allows another try', async () => {
-    const { checkout, reviewed, submit } = await filled()
+    const { checkout, customer, reviewed, submit } = await filled()
     const wrong = { ...customer, billing: { ...customer.billing, email: 'no email' } }
     expect(await checkout.submit({ customer: wrong, payment: bankTransfer(), reviewed })).toMatchObject({
       ok: false, error: { kind: 'validation', fields: { billing_address: expect.any(String) } },
@@ -147,7 +93,7 @@ describe('bank transfer', () => {
 
   it('lets only one of two tabs order', async () => {
     const before = await control()
-    const { open, reviewed } = await filled()
+    const { open, customer, reviewed } = await filled()
     const results = await Promise.all([open(), open()].map(({ checkout }) =>
       checkout.submit({ customer, payment: bankTransfer(), reviewed })))
     expect(results.filter((result) => result.ok)).toHaveLength(1)
@@ -158,39 +104,67 @@ describe('bank transfer', () => {
 describe('recovery', () => {
   it('never orders twice after a lost reply', async () => {
     const before = await control()
-    const { submit, network, checkout } = await filled()
+    const { submit, network, checkout, cart } = await filled()
     network.intercept = async (method, path, send) => {
       const response = await send()
       if (isCheckout(method, path)) throw new TypeError('reply lost')
       return response
     }
-    expect(value(await submit())).toEqual({ state: 'unknown' })
-    expect(await submit()).toMatchObject({ ok: false, error: { code: 'attempt-open' } })
-    // WooCommerce does not name a placed bank transfer order again, so only the empty cart remains as evidence.
-    expect(value(await checkout.recover())).toEqual({ state: 'check-email' })
+    expect(value(await submit()).state).toBe('awaiting-transfer')
+    expect(await checkout.recover()).toEqual({ ok: true, value: null })
+    expect(value(await cart.get()).items).toEqual([])
     expect(await control()).toHaveLength(before.length + 1)
   })
 
-  it('unlocks the cart if the order never arrived', async () => {
+  it('refuses an order that arrives after the cart opened again', async () => {
     const before = await control()
-    const { submit, network, checkout } = await filled()
-    network.intercept = (method, path, send) => isCheckout(method, path) ? Promise.reject(new TypeError('offline')) : send()
-    expect(value(await submit())).toEqual({ state: 'unknown' })
-    expect(await checkout.recover()).toMatchObject({ ok: false, error: { code: 'order-not-placed' } })
-    expect(await control()).toHaveLength(before.length)
+    const { submit, network } = await filled()
+    let late: (() => Promise<Response>) | undefined
+    network.intercept = (method, path, send) => {
+      if (!isCheckout(method, path)) return send()
+      late = send
+      return Promise.reject(new TypeError('offline'))
+    }
+    expect(await submit()).toMatchObject({ ok: false, error: { code: 'network', delivery: 'not-sent' } })
     network.intercept = (_method, _path, send) => send()
+    const refused = await late!()
+    expect(refused.status).toBe(409)
+    expect(await refused.json()).toMatchObject({ code: 'tresen_attempt_closed' })
+    expect(await control()).toHaveLength(before.length)
     expect(value(await submit()).state).toBe('awaiting-transfer')
+  })
+
+  it('refuses a repeated order', async () => {
+    const before = await control()
+    const { submit, network } = await filled()
+    network.intercept = async (method, path, send) => {
+      if (!isCheckout(method, path)) return send()
+      const [first, second] = await Promise.all([send(), send()])
+      expect([first.status, second.status].sort()).toEqual([200, 409])
+      return first.ok ? first : second
+    }
+    expect(value(await submit()).state).toBe('awaiting-transfer')
+    expect(await control()).toHaveLength(before.length + 1)
   })
 
   it('finds an order that stopped before the payment and uses it again', async () => {
     const before = await control()
-    const { submit, checkout } = await filled()
+    const { submit } = await filled()
     await control({ fault: 'before-payment' })
-    expect(value(await submit())).toEqual({ state: 'unknown' })
+    expect(await submit()).toMatchObject({ ok: false, error: { code: 'payment-not-started' } })
     await control({ fault: '' })
-    expect(await checkout.recover()).toMatchObject({ ok: false, error: { code: 'payment-not-started' } })
     expect(value(await submit()).state).toBe('awaiting-transfer')
     expect(await control()).toHaveLength(before.length + 1)
+  })
+
+  it('forgets old attempts', async () => {
+    const id = crypto.randomUUID()
+    const { attempts } = await fixtureState()
+    await fetch(`${SHOP}/wp-json/tresen/v1/attempt`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }),
+    })
+    expect((await fixtureState()).attempts).toBe(attempts + 1)
+    expect((await fixtureState({ cleanup: id })).attempts).toBe(attempts)
   })
 })
 
@@ -225,7 +199,7 @@ describe('order status', () => {
 
   it('reports the installed version', async () => {
     const response = await fetch(`${SHOP}/wp-json/tresen/v1/version`)
-    expect(await response.json()).toEqual({ woocommerce: process.env.WOO_VERSION })
+    expect(await response.json()).toEqual({ woocommerce: process.env.WOO_VERSION, attempts: true })
     expect(response.headers.get('Cache-Control')).toContain('no-store')
   })
 

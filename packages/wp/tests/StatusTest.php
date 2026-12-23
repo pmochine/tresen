@@ -35,7 +35,7 @@ final class StatusTest extends TestCase
     {
         define('WC_VERSION', '11.4.1');
         $response = Fake::$routes['tresen/v1/version']['callback']();
-        self::assertSame(['woocommerce' => '11.4.1'], $response->data);
+        self::assertSame(['woocommerce' => '11.4.1', 'attempts' => true], $response->data);
         self::assertSame('no-store', $response->headers['Cache-Control']);
     }
 

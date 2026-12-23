@@ -7,13 +7,16 @@ interface Verified {
   total: Money
   /** Fields that the shop adds with its own PHP filter. */
   extra: Readonly<Record<string, unknown>>
+  /** Untrusted plain text from the server, for example why the bank declined the card. Never render it as HTML. */
+  serverMessage?: string
 }
 
 export type Outcome =
-  | ({ state: 'paid' | 'awaiting-transfer' | 'pending' | 'failed' | 'cancelled' | 'refunded' } & Verified)
+  /** `on-hold`: the order is placed, but the shop must first capture or examine the payment. */
+  | ({ state: 'paid' | 'awaiting-transfer' | 'on-hold' | 'pending' | 'failed' | 'cancelled' | 'refunded' } & Verified)
   /** Nobody knows yet if an order exists. The cart stays locked. */
   | { state: 'unknown'; orderId?: number }
-  /** The server accepted something, but this browser cannot see the order anymore. */
+  /** The shop deleted the order of this checkout, so only an email can tell more. */
   | { state: 'check-email' }
 
 /** Nobody can charge the customer with these gateways, so an unpaid order is harmless. */
@@ -45,7 +48,7 @@ export function interpretOrder(order: OrderStatus, gateway?: string): Outcome {
     return order.needsPayment ? unknown : { state: 'paid', ...verified }
   }
   if (order.status === 'on-hold') {
-    return { state: isOffline(order.gateway) ? 'awaiting-transfer' : 'pending', ...verified }
+    return { state: isOffline(order.gateway) ? 'awaiting-transfer' : 'on-hold', ...verified }
   }
   return order.status === 'pending' ? { state: 'pending', ...verified } : unknown
 }

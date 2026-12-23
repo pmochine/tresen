@@ -23,8 +23,45 @@ add_action('rest_api_init', static function (): void {
             if (array_key_exists('fault', $body)) {
                 update_option('tresen_fixture_fault', $body['fault']);
             }
+            if (isset($body['authenticated'])) {
+                // The customer passes 3D Secure in the fake.
+                $intents = get_option('tresen_fixture_intents', []);
+                $id = $body['authenticated'];
+                $intents[$id] = [...$intents[$id], 'status' => 'succeeded', 'next_action' => null, 'latest_charge' => "ch_{$id}"];
+                update_option('tresen_fixture_intents', $intents, false);
+            }
+            if (isset($body['capture'])) {
+                update_option('woocommerce_stripe_settings', [...get_option('woocommerce_stripe_settings'), 'capture' => $body['capture'] ? 'yes' : 'no']);
+            }
+            if (isset($body['lock'])) {
+                // Another request, for example a webhook, holds the payment lock of the gateway.
+                $order = wc_get_order($body['lock']);
+                $helper = WC_Stripe_Order_Helper::get_instance();
+                $body['locked'] ? $helper->lock_order_payment($order) : $helper->unlock_order_payment($order);
+            }
+            if (isset($body['running'])) {
+                // The request of this attempt runs, or the server killed it long ago.
+                global $wpdb;
+                $time = time() - ($body['dead'] ? 3600 : 0);
+                $wpdb->query("UPDATE {$wpdb->options} SET option_value = CONCAT('{$time}|started|', SUBSTRING_INDEX(option_value, '|', -1)) WHERE option_name = 'tresen_attempt_{$body['running']}'");
+            }
+            if (isset($body['forget'])) {
+                // The server stopped before the gateway saved the payment.
+                $order = wc_get_order($body['forget']);
+                $order->delete_meta_data('_stripe_intent_id');
+                $order->save();
+            }
+            if (isset($body['cleanup'])) {
+                global $wpdb;
+                $wpdb->query("UPDATE {$wpdb->options} SET option_value = CONCAT('1|', SUBSTRING_INDEX(option_value, '|', -2)) WHERE option_name = 'tresen_attempt_{$body['cleanup']}'");
+                do_action('woocommerce_cleanup_sessions');
+            }
             $ids = wc_get_orders(['limit' => -1, 'return' => 'ids', 'status' => 'any', 'type' => 'shop_order']);
-            return ['orders' => array_map('intval', $ids)];
+            return [
+                'orders' => array_map('intval', $ids),
+                'attempts' => (int) $GLOBALS['wpdb']->get_var("SELECT COUNT(*) FROM {$GLOBALS['wpdb']->options} WHERE option_name LIKE 'tresen_attempt_%'"),
+                'stripe' => get_option('tresen_fixture_stripe'),
+            ];
         },
     ]);
 });
@@ -33,6 +70,14 @@ add_action('rest_api_init', static function (): void {
 add_action('woocommerce_store_api_checkout_order_processed', static function (): void {
     if (get_option('tresen_fixture_fault') === 'before-payment') {
         throw new Exception('Fixture fault');
+    }
+});
+
+// Closes the attempt while the request still runs, as after a long silence of the server.
+add_action('woocommerce_store_api_checkout_update_order_from_request', static function (): void {
+    if (get_option('tresen_fixture_fault') === 'closed-meanwhile') {
+        global $wpdb;
+        $wpdb->query("UPDATE {$wpdb->options} SET option_value = REPLACE(option_value, '|started|0', '|closed|0') WHERE option_name LIKE 'tresen_attempt_%'");
     }
 });
 

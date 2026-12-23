@@ -77,6 +77,8 @@ export interface SessionStore {
   attachRef(id: string, attemptId: string, ref: OrderRef): Promise<Result<Session>>
   /** Ends the attempt, if it is still open. */
   release(id: string, attemptId: string): Promise<Result<Session>>
+  /** Ends the attempt together with its session, because the cart became an order. */
+  retire(id: string, attemptId: string): Promise<Result<boolean>>
 }
 
 const MAX_WRITES = 5
@@ -118,6 +120,20 @@ export function createSessionStore(storage: SessionStorage, randomId: () => stri
     return contended()
   }
 
+  /** Removes the session if `isObsolete` accepts it. */
+  async function remove(id: string, isObsolete: (current: Session) => boolean): Promise<Result<boolean>> {
+    for (let attempt = 0; attempt < MAX_WRITES; attempt++) {
+      const current = await read()
+      if (!current.ok) return current
+      if (current.value?.id !== id) return ok(true)
+      if (!isObsolete(current.value)) return ok(false)
+      const written = await write(current.value, null)
+      if (!written.ok) return written
+      if (written.value) return ok(true)
+    }
+    return contended()
+  }
+
   return {
     read,
 
@@ -153,18 +169,8 @@ export function createSessionStore(storage: SessionStorage, randomId: () => stri
       return { ...current, cartItems: items, cartRevision }
     }),
 
-    async discardExpired(id) {
-      for (let attempt = 0; attempt < MAX_WRITES; attempt++) {
-        const current = await read()
-        if (!current.ok) return current
-        if (current.value?.id !== id) return ok(true)
-        if (current.value.attempt) return ok(false)
-        const written = await write(current.value, null)
-        if (!written.ok) return written
-        if (written.value) return ok(true)
-      }
-      return contended()
-    },
+    discardExpired: (id) => remove(id, (current) => !current.attempt),
+    retire: (id, attemptId) => remove(id, (current) => current.attempt?.id === attemptId),
 
     async reserve(id, attempt) {
       const reserved = await update(id, (current) =>

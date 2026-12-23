@@ -22,12 +22,16 @@ const failure = (code: string, status: number, data: object = {}) => json({ code
 function shop() {
   const server = {
     version: '11.4.1' as unknown,
+    registers: true,
     quantity: 2,
     total: '1500',
     cart: {} as Record<string, unknown>,
     order: { status: 'on-hold', gateway: 'bacs', needs_payment: false, has_payment_date: false } as Record<string, unknown>,
     posts: [] as Record<string, unknown>[],
     lookups: [] as unknown[],
+    /** What the attempt registry of the plugin answers. */
+    known: { state: 'closed', order: null } as { state: string; order: { id: number; key: string } | null },
+    gatewayCalls: [] as string[],
     routes: {} as Record<string, () => Reply>,
     body: () => ({
       items: server.quantity === 0 ? [] : [{ key: 'a', id: 7, name: 'Tea', quantity: server.quantity, totals: { ...currency, line_total: '1000', line_total_tax: '0' } }],
@@ -41,6 +45,7 @@ function shop() {
     }),
     place(): Response {
       server.quantity = 0
+      server.known = { state: 'finished', order: ref }
       return json({ order_id: ref.id, order_key: ref.key, status: 'on-hold', payment_result: { payment_status: 'success' } })
     },
   }
@@ -49,13 +54,16 @@ function shop() {
     const route = `${init.method} ${pathname}`
     if (route === 'POST /store/checkout') server.posts.push(JSON.parse(String(init.body)))
     if (route === 'POST /tresen/order') server.lookups.push(JSON.parse(String(init.body)))
+    if (route.startsWith('POST /tresen/order/')) server.gatewayCalls.push(route.slice('POST /tresen/order/'.length))
     const replaced = server.routes[route]
     if (replaced) return replaced()
     switch (route) {
-      case 'GET /tresen/version': return json({ woocommerce: server.version })
+      case 'GET /tresen/version': return json({ woocommerce: server.version, attempts: server.registers })
+      case 'POST /tresen/attempt': return json(server.known)
+      case 'POST /tresen/order/confirm':
+      case 'POST /tresen/order/cancel':
       case 'POST /tresen/order': return json({ id: ref.id, totals: { ...currency, total_price: '1500' }, extra: { number: 'R-42' }, ...server.order })
       case 'POST /store/checkout': return server.place()
-      case 'GET /store/checkout': return json({ order_id: 0, order_key: '' })
       default: return json(server.body())
     }
   }) as typeof globalThis.fetch
@@ -64,13 +72,13 @@ function shop() {
 
 const session: Session = { id: 's', token: cartToken('t_1'), revision: 'r', cartRevision: 'c0', cartItems: '[["a",2]]' }
 
-function setup(stored: Session | null = session) {
+function setup(stored: Session | null = session, weakIds = false) {
   const { server, fetch } = shop()
   const storage = createMemoryStorage(stored)
   let id = 0
   const open = () => createClient({
     storeApi: new URL('https://wp.example/store'), verificationApi: new URL('https://wp.example/tresen'),
-    fetch, session: storage, randomId: () => `id-${++id}`,
+    fetch, session: storage, randomId: () => (weakIds ? `id-${++id}` : `id-${String(++id).padStart(32, '0')}`),
   })
   const client = open()
   const states: CheckoutState[] = []
@@ -94,14 +102,14 @@ async function finished<T>(work: Promise<T>): Promise<T> {
   return work
 }
 
-const lost = () => Promise.reject(new TypeError('offline'))
+const lost = (): Promise<Response> => Promise.reject(new TypeError('offline'))
 
 beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers() })
 
 describe('submit', () => {
   it('places one order and verifies it', async () => {
-    const { submit, server, states, attempt, storage } = setup()
+    const { submit, server, states, storage } = setup()
     expect(await submit()).toEqual({ ok: true, value: {
       state: 'awaiting-transfer', orderId: 42, total: { amount: 1500, currency: 'EUR', minorUnit: 2 }, extra: { number: 'R-42' },
     } })
@@ -109,12 +117,12 @@ describe('submit', () => {
       billing_address: expect.objectContaining({ first_name: 'A', email: 'a@example.com' }),
       shipping_address: expect.objectContaining({ first_name: 'A' }),
       expected_total: '1500', payment_method: 'bacs', payment_data: [],
+      tresen_attempt: expect.any(String),
     }])
     expect(server.lookups).toEqual([ref])
     expect(states).toEqual(['idle', 'preparing', 'submitting', 'verifying', 'awaiting-transfer'])
-    expect(await attempt()).toBeUndefined()
-    // The background refresh sees the empty cart, so the revision is new.
-    expect(await storage.read()).toMatchObject({ cartItems: '[]' })
+    // The cart became an order, so the next one starts with a new session.
+    expect(await storage.read()).toBeNull()
   })
 
   it('sends the payment data of the adapter', async () => {
@@ -136,6 +144,7 @@ describe('submit', () => {
     const { submit, server, attempt, cart } = setup()
     let during: unknown
     let change: Promise<Result<Cart>> | undefined
+    server.known = { state: 'started', order: null }
     server.routes['POST /store/checkout'] = async () => {
       during = await attempt()
       change = cart.add(9, 1)
@@ -228,6 +237,20 @@ describe('submit', () => {
     expect(await submit()).toMatchObject({ ok: true })
   })
 
+  it('orders nothing with an ID that others can guess', async () => {
+    const { submit, server, attempt } = setup(session, true)
+    expect(await submit()).toMatchObject({ ok: false, error: { code: 'invalid-random-id', delivery: 'not-sent' } })
+    expect(server.posts).toHaveLength(0)
+    expect(await attempt()).toBeUndefined()
+  })
+
+  it('orders nothing without the attempt registry', async () => {
+    const { submit, server } = setup()
+    server.registers = false
+    expect(await submit()).toMatchObject({ ok: false, error: { code: 'plugin-too-old', delivery: 'not-sent' } })
+    expect(server.posts).toHaveLength(0)
+  })
+
   it('orders nothing if the payment cannot start', async () => {
     const { submit, server, attempt } = setup()
     const broken: PaymentAdapter = { gateway: 'card', prepare: () => Promise.reject(new Error('blocked')) }
@@ -238,8 +261,11 @@ describe('submit', () => {
 })
 
 describe('failed orders', () => {
+  const rejected = { state: 'finished', order: null }
+
   it('allows another try after a rejection and shows the new cart', async () => {
     const { submit, server, attempt } = setup()
+    server.known = rejected
     server.routes['POST /store/checkout'] = () => failure('woocommerce_rest_checkout_total_mismatch', 409, { cart: { ...server.body(), totals: { ...server.body().totals, total_price: '1600' } } })
     expect(await submit()).toMatchObject({ ok: false, error: { kind: 'conflict', delivery: 'rejected', cart: { total: { amount: 1600 } } } })
     expect(await attempt()).toBeUndefined()
@@ -248,19 +274,33 @@ describe('failed orders', () => {
   })
 
   it.each([
-    ['another request holds the order', () => failure('woocommerce_rest_checkout_order_locked', 409)],
-    ['the session changed', () => failure('woocommerce_rest_checkout_session_changed', 409)],
-    ['the payment failed for an unclear reason', () => failure('woocommerce_rest_checkout_process_payment_error', 400)],
-    ['the cart is suddenly empty', () => failure('woocommerce_rest_cart_empty', 400)],
-    ['a plugin sends its own code', () => failure('my_plugin', 400)],
-    ['the server fails with a known code', () => failure('rest_invalid_param', 500)],
-    ['the server fails', () => new Response('<html>', { status: 502 })],
-    ['the reply is damaged', () => new Response('{"order_id":', { status: 200 })],
-    ['the reply has no key', () => json({ order_id: 42, order_key: '' })],
-    ['the reply is lost', lost],
-  ] satisfies [string, () => Reply][])('stays locked if %s', async (_name, reply) => {
-    const { submit, server, attempt, states } = setup()
+    ['a known code', () => failure('woocommerce_product_not_enough_stock', 403), 'woocommerce_product_not_enough_stock'],
+    ['the code of a plugin', () => failure('my_plugin', 400), 'my_plugin'],
+    ['a server error', () => new Response('<html>', { status: 502 }), 'http-502'],
+    ['a lost reply', lost, 'network'],
+  ] satisfies [string, () => Reply, string][])('opens the cart if the registry proves that no order exists after %s', async (_name, reply, code) => {
+    const { submit, server, attempt } = setup()
+    server.known = rejected
     server.routes['POST /store/checkout'] = reply
+    expect(await submit(card)).toMatchObject({ ok: false, error: { code, delivery: 'rejected' } })
+    expect(await attempt()).toBeUndefined()
+  })
+
+  it('opens the cart if the request never arrived', async () => {
+    const { submit, server, attempt } = setup()
+    server.routes['POST /store/checkout'] = lost
+    expect(await submit(card)).toMatchObject({ ok: false, error: { kind: 'transport', code: 'network', delivery: 'not-sent' } })
+    expect(await attempt()).toBeUndefined()
+  })
+
+  it.each([
+    ['the request still runs', { state: 'started', order: null }],
+    ['the registry sends an unknown state', { state: 'maybe', order: null }],
+    ['the registry sends a damaged order', { state: 'finished', order: { id: 42 } }],
+  ])('stays locked if %s', async (_name, known) => {
+    const { submit, server, attempt, states } = setup()
+    server.known = known as typeof server.known
+    server.routes['POST /store/checkout'] = lost
     expect(await submit()).toEqual({ ok: true, value: { state: 'unknown' } })
     expect(await attempt()).toMatchObject({ gateway: 'bacs' })
     expect(states.at(-1)).toBe('unknown')
@@ -268,45 +308,137 @@ describe('failed orders', () => {
     expect(server.posts).toHaveLength(1)
   })
 
-  it('reads the order from a reply with an error status', async () => {
-    const { submit, server } = setup()
-    server.order = { status: 'failed', gateway: 'card', needs_payment: true, has_payment_date: false }
-    server.routes['POST /store/checkout'] = () => json({ order_id: 42, order_key: ref.key, payment_result: { payment_status: 'failure' } }, 400)
-    expect(await submit(card)).toMatchObject({ ok: true, value: { state: 'failed', orderId: 42 } })
-  })
-
-  it.each(['woocommerce_product_not_enough_stock', 'woocommerce_product_out_of_stock'])('reports %s', async (code) => {
+  it('stays locked if the registry does not answer', async () => {
     const { submit, server, attempt } = setup()
-    server.routes['POST /store/checkout'] = () => failure(code, 403)
-    expect(await submit(card)).toMatchObject({ ok: false, error: { code, delivery: 'rejected' } })
-    expect(await attempt()).toBeUndefined()
-  })
-
-  it('uses a late reply if the recovery already waits for it', async () => {
-    const { submit, server, attempt, checkout } = setup()
-    server.routes['POST /store/checkout'] = () => new Promise((resolve) => { setTimeout(() => resolve(server.place()), 40_000) })
+    server.routes['POST /store/checkout'] = lost
+    server.routes['POST /tresen/attempt'] = lost
     expect(await submit()).toEqual({ ok: true, value: { state: 'unknown' } })
-    expect(await finished(checkout.recover())).toMatchObject({ ok: true, value: { state: 'awaiting-transfer', orderId: 42 } })
+    expect(await attempt()).toBeDefined()
+  })
+
+  it.each([
+    ['is lost', lost], ['is damaged', () => new Response('{"order_id":', { status: 200 })], ['has no key', () => json({ order_id: 42, order_key: '' })],
+  ] satisfies [string, () => Reply][])('finds the order if the reply %s', async (_name, reply) => {
+    const { submit, server, storage } = setup()
+    server.routes['POST /store/checkout'] = () => { server.place(); return reply() }
+    expect(await submit()).toMatchObject({ ok: true, value: { state: 'awaiting-transfer', orderId: 42 } })
+    expect(await storage.read()).toBeNull()
+  })
+
+  it('reports why the bank declined the card', async () => {
+    const { submit, server, attempt } = setup()
+    server.order = { status: 'failed', gateway: 'card', needs_payment: true, has_payment_date: false }
+    server.known = { state: 'finished', order: ref }
+    server.routes['POST /store/checkout'] = () => failure('woocommerce_rest_checkout_process_payment_error', 400)
+    expect(await submit(card)).toMatchObject({ ok: true, value: { state: 'failed', orderId: 42, serverMessage: 'Server text' } })
     expect(await attempt()).toBeUndefined()
   })
 
-  it('has nothing to recover after a late rejection', async () => {
-    const { submit, server, attempt, checkout } = setup()
-    server.routes['POST /store/checkout'] = () => new Promise((resolve) => {
-      setTimeout(() => resolve(failure('woocommerce_rest_invalid_address', 400)), 40_000)
-    })
-    expect(await submit(card)).toEqual({ ok: true, value: { state: 'unknown' } })
-    expect(await finished(checkout.recover())).toEqual({ ok: true, value: null })
+  it('ends an open payment after an error', async () => {
+    const { submit, server, attempt } = setup()
+    server.order = { status: 'pending', gateway: 'card', needs_payment: true, has_payment_date: false }
+    server.known = { state: 'finished', order: ref }
+    server.routes['POST /store/checkout'] = () => failure('woocommerce_rest_checkout_process_payment_error', 400)
+    server.routes['POST /tresen/order/cancel'] = () => {
+      server.order = { ...server.order, status: 'cancelled', needs_payment: false }
+      return json({ id: 42, totals: { ...currency, total_price: '1500' }, extra: {}, ...server.order })
+    }
+    expect(await submit(card)).toMatchObject({ ok: true, value: { state: 'cancelled' } })
+    expect(server.gatewayCalls).toEqual(['cancel'])
     expect(await attempt()).toBeUndefined()
   })
 
-  it('keeps a reply that arrives after the timeout', async () => {
+  it('keeps the order of a reply that arrives after the timeout', async () => {
     const { submit, server, attempt, checkout } = setup()
-    server.routes['POST /store/checkout'] = () => new Promise((resolve) => { setTimeout(() => resolve(server.place()), 40_000) })
+    server.known = { state: 'started', order: null }
+    server.routes['POST /store/checkout'] = () => new Promise((resolve) => { setTimeout(() => resolve(server.place()), 50_000) })
     expect(await submit()).toEqual({ ok: true, value: { state: 'unknown' } })
     await vi.advanceTimersByTimeAsync(20_000)
     expect(await attempt()).toMatchObject({ ref })
     expect(await finished(checkout.recover())).toMatchObject({ ok: true, value: { state: 'awaiting-transfer' } })
+  })
+})
+
+describe('3D Secure', () => {
+  const waiting = { status: 'pending', gateway: 'card', needs_payment: true, has_payment_date: false }
+  const paid = { status: 'processing', gateway: 'card', needs_payment: false, has_payment_date: true }
+  const secured = (run: () => Promise<'completed' | 'declined'>): PaymentAdapter => ({ ...card, interpret: () => ({ kind: 'challenge', run }) })
+  const answer = (order: object) => json({ id: 42, totals: { ...currency, total_price: '1500' }, extra: {}, ...order })
+
+  function secure() {
+    const context = setup()
+    const { server } = context
+    server.order = waiting
+    server.routes['POST /tresen/order/confirm'] = () => answer(server.order = paid)
+    server.routes['POST /tresen/order/cancel'] = () => answer(server.order = { ...waiting, status: 'cancelled', needs_payment: false })
+    return context
+  }
+
+  it('stores the order before the dialog and confirms the payment after it', async () => {
+    const { submit, states, attempt, storage, server } = secure()
+    let during: unknown
+    expect(await submit(secured(async () => { during = await attempt(); return 'completed' }))).toMatchObject({ ok: true, value: { state: 'paid' } })
+    expect(during).toMatchObject({ ref })
+    expect(states).toEqual(['idle', 'preparing', 'submitting', 'challenging', 'verifying', 'paid'])
+    expect(server.gatewayCalls).toEqual(['confirm'])
+    expect(await storage.read()).toBeNull()
+  })
+
+  it('asks the provider before it believes in a failed payment', async () => {
+    const { submit, storage, server } = secure()
+    server.order = { ...waiting, status: 'failed' }
+    expect(await submit(card)).toMatchObject({ ok: true, value: { state: 'paid' } })
+    expect(server.gatewayCalls).toEqual(['confirm'])
+    expect(await storage.read()).toBeNull()
+  })
+
+  it('stays locked if nobody can say whether a failed payment took money', async () => {
+    const { submit, attempt, server } = secure()
+    server.order = { ...waiting, status: 'failed' }
+    server.routes['POST /tresen/order/confirm'] = () => failure('tresen_payment_unclear', 503)
+    expect(await submit(card)).toEqual({ ok: true, value: { state: 'unknown', orderId: 42 } })
+    expect(await attempt()).toMatchObject({ ref })
+  })
+
+  it('ends the session if the shop must capture the payment', async () => {
+    const { submit, storage, server } = secure()
+    server.order = { ...waiting, status: 'on-hold', needs_payment: false }
+    expect(await submit(card)).toMatchObject({ ok: true, value: { state: 'on-hold' } })
+    expect(await storage.read()).toBeNull()
+  })
+
+  it('ends the payment if the customer declines', async () => {
+    const { submit, attempt, server } = secure()
+    expect(await submit(secured(async () => 'declined'))).toMatchObject({ ok: true, value: { state: 'cancelled' } })
+    expect(server.gatewayCalls).toEqual(['cancel'])
+    expect(await attempt()).toBeUndefined()
+  })
+
+  it('asks the server if the dialog fails', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const { submit, server } = secure()
+    expect(await submit(secured(() => Promise.reject(new Error('offline'))))).toMatchObject({ ok: true, value: { state: 'paid' } })
+    expect(server.gatewayCalls).toEqual(['confirm'])
+    log.mockRestore()
+  })
+
+  it('stays locked until the customer stops an open payment', async () => {
+    const { submit, attempt, server, checkout } = secure()
+    server.routes['POST /tresen/order/confirm'] = () => answer(waiting)
+    expect(await submit(secured(async () => 'completed'))).toMatchObject({ ok: true, value: { state: 'pending' } })
+    expect(await finished(checkout.recover())).toMatchObject({ ok: true, value: { state: 'pending' } })
+    expect(await attempt()).toMatchObject({ ref })
+    expect(server.gatewayCalls).not.toContain('cancel')
+    expect(await finished(checkout.cancel())).toMatchObject({ ok: true, value: { state: 'cancelled' } })
+    expect(await attempt()).toBeUndefined()
+  })
+
+  it('stays locked if the provider does not end the payment', async () => {
+    const { submit, attempt, server, checkout } = secure()
+    server.routes['POST /tresen/order/confirm'] = server.routes['POST /tresen/order/cancel'] = () => answer(waiting)
+    await submit(secured(async () => 'completed'))
+    expect(await finished(checkout.cancel())).toMatchObject({ ok: true, value: { state: 'pending' } })
+    expect(await attempt()).toBeDefined()
   })
 })
 
@@ -317,63 +449,62 @@ describe('recover', () => {
   it('has nothing to do without an attempt', async () => {
     const { checkout, states } = setup()
     expect(await checkout.recover()).toEqual({ ok: true, value: null })
+    expect(await checkout.cancel()).toEqual({ ok: true, value: null })
     expect(states.at(-1)).toBe('idle')
   })
 
   it('verifies a known order', async () => {
-    const { checkout, attempt, server } = setup(locked('bacs', true))
+    const { checkout, storage, server } = setup(locked('bacs', true))
     expect(await finished(checkout.recover())).toMatchObject({ ok: true, value: { state: 'awaiting-transfer' } })
     expect(server.posts).toHaveLength(0)
-    expect(await attempt()).toBeUndefined()
+    expect(await storage.read()).toBeNull()
   })
 
-  it('finds the order in the session', async () => {
+  it('finds the order in the registry', async () => {
     const { checkout, server } = setup(locked('card'))
     server.order = { status: 'failed', gateway: 'card', needs_payment: true, has_payment_date: false }
-    server.routes['GET /store/checkout'] = () => json({ order_id: 42, order_key: ref.key })
+    server.known = { state: 'started', order: ref }
     expect(await finished(checkout.recover())).toMatchObject({ ok: true, value: { state: 'failed' } })
     expect(server.lookups[0]).toEqual(ref)
   })
 
-  it.each(['bacs', 'card'])('points to the email if only the cart is empty (%s)', async (gateway) => {
-    const { checkout, server, attempt } = setup(locked(gateway))
-    server.quantity = 0
-    expect(await finished(checkout.recover())).toEqual({ ok: true, value: { state: 'check-email' } })
-    expect(await attempt()).toBeUndefined()
-  })
+  it.each([['card', 'closed', 'not-sent'], ['bacs', 'closed', 'not-sent'], ['card', 'finished', 'rejected']])(
+    'opens the cart of a %s checkout that is %s without an order', async (gateway, state, delivery) => {
+      const { checkout, server, attempt } = setup(locked(gateway))
+      server.known = { state, order: null }
+      expect(await finished(checkout.recover())).toEqual({ ok: false, error: { kind: 'transport', code: 'order-not-placed', delivery } })
+      expect(await attempt()).toBeUndefined()
+    },
+  )
 
-  it('points to the email if the session expired', async () => {
+  it.each([['missing', 'check-email'], ['mixed', 'unknown']])('handles a registered order that is %s', async (answers, state) => {
     const { checkout, server, attempt } = setup(locked('card'))
-    server.routes['GET /store/checkout'] = () => json({ order_id: 0, order_key: '' }, 200, 't_2')
+    let question = 0
+    server.routes['POST /tresen/attempt'] = () =>
+      answers === 'mixed' && question++ < 2 ? lost() : json({ state: 'missing', order: null })
+    expect(await finished(checkout.recover())).toEqual({ ok: true, value: { state } })
+    expect((await attempt()) === undefined).toBe(state === 'check-email')
+  })
+
+  it('does not believe a single answer that the order is gone', async () => {
+    const { checkout, server, attempt } = setup(locked('card', true))
+    let question = 0
+    server.routes['POST /tresen/order'] = () => question++ === 0 ? failure('tresen_order_not_found', 404) : lost()
+    expect(await finished(checkout.recover())).toEqual({ ok: true, value: { state: 'unknown', orderId: 42 } })
+    expect(await attempt()).toBeDefined()
+  })
+
+  it('points to the email if the shop deleted the order', async () => {
+    const { checkout, server, attempt } = setup(locked('card', true))
+    server.routes['POST /tresen/order'] = () => failure('tresen_order_not_found', 404)
     expect(await finished(checkout.recover())).toEqual({ ok: true, value: { state: 'check-email' } })
     expect(await attempt()).toBeUndefined()
   })
 
-  it.each(['bacs', ''])('unlocks an order without a possible charge that never arrived (%j)', async (gateway) => {
-    const { checkout, attempt } = setup(locked(gateway))
-    expect(await finished(checkout.recover())).toMatchObject({ ok: false, error: { kind: 'gateway', code: 'order-not-placed' } })
-    expect(await attempt()).toBeUndefined()
-  })
-
-  it('never unlocks a card payment without proof', async () => {
-    const { checkout, attempt } = setup(locked('card'))
-    expect(await finished(checkout.recover())).toEqual({ ok: true, value: { state: 'unknown' } })
-    expect(await attempt()).toBeDefined()
-  })
-
-  it.each(['GET /store/checkout', 'GET /store/cart'])('stays locked if %s fails', async (route) => {
-    const { checkout, server, attempt } = setup(locked('bacs'))
-    server.routes[route] = lost
-    expect(await finished(checkout.recover())).toEqual({ ok: true, value: { state: 'unknown' } })
-    expect(await attempt()).toBeDefined()
-  })
-
-  it.each([0, 1, 2, 3])('needs four clean checks for a missing order (failure in check %i)', async (broken) => {
-    const { checkout, server, attempt } = setup(locked('bacs'))
-    let check = 0
-    server.routes['GET /store/checkout'] = () => check++ === broken
-      ? failure('woocommerce_rest_checkout_order_locked', 409) : json({ order_id: 0, order_key: '' })
-    expect(await finished(checkout.recover())).toEqual({ ok: true, value: { state: 'unknown' } })
+  it('stays locked if the plugin is missing', async () => {
+    const { checkout, server, attempt } = setup(locked('card', true))
+    server.routes['POST /tresen/order'] = () => failure('rest_no_route', 404)
+    expect(await finished(checkout.recover())).toEqual({ ok: true, value: { state: 'unknown', orderId: 42 } })
     expect(await attempt()).toBeDefined()
   })
 
@@ -414,7 +545,7 @@ describe('verify', () => {
   it.each([
     [status('processing', 'card', false, true), 'paid'], [status('completed', 'card', false, true), 'paid'],
     [status('processing', 'card', true), 'unknown'],
-    [status('on-hold', 'bacs'), 'awaiting-transfer'], [status('on-hold', 'card'), 'pending'],
+    [status('on-hold', 'bacs'), 'awaiting-transfer'], [status('on-hold', 'card'), 'on-hold'],
     [status('pending', 'card', true), 'pending'], [status('checkout-draft', 'card'), 'unknown'],
     [status('failed', 'card', true), 'failed'], [status('failed', 'card', true, true), 'unknown'],
     [status('cancelled', 'card'), 'cancelled'], [status('cancelled', 'card', false, true), 'unknown'],

@@ -21,6 +21,10 @@
     "./bacs": {
       "types": "./dist/payments/bacs.d.ts",
       "default": "./dist/payments/bacs.js"
+    },
+    "./stripe": {
+      "types": "./dist/payments/stripe.d.ts",
+      "default": "./dist/payments/stripe.js"
     }
   },
   "publishConfig": {

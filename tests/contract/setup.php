@@ -14,6 +14,16 @@ $options = [
 foreach ($options as $name => $value) {
     update_option($name, $value);
 }
+// With real test keys, the same tests run against the sandbox of Stripe.
+$secret = getenv('STRIPE_TEST_SECRET_KEY') ?: '';
+update_option('tresen_fixture_stripe', $secret === '' ? 'fake' : 'sandbox');
+update_option('woocommerce_stripe_settings', [
+    ...(array) get_option('woocommerce_stripe_settings', []),
+    'enabled' => 'yes', 'testmode' => 'yes', 'capture' => 'yes', 'title' => 'Card',
+    'test_publishable_key' => $secret === '' ? 'pk_test_fake' : getenv('STRIPE_TEST_PUBLISHABLE_KEY'),
+    'test_secret_key' => $secret === '' ? 'sk_test_fake' : $secret,
+    'upe_checkout_experience_accepted_payments' => ['card'], 'pmc_enabled' => 'no',
+]);
 WC_Install::create_pages();
 WC_Tax::_insert_tax_rate([
     'tax_rate_country' => 'DE', 'tax_rate_state' => '', 'tax_rate' => '19.0000', 'tax_rate_name' => 'VAT',

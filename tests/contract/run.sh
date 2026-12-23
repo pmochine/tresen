@@ -9,6 +9,14 @@ WP_IMAGE='wordpress:7.2.0-php8.5-apache@sha256:d010d86f6888f30257e8dc9c296b3337e
 CLI_IMAGE='wordpress:cli-3.0.1-php8.5@sha256:dad6b68666e92fc17b28ea4ac87f5385f60c9a5904e79c8f5340e1051145755f'
 NAME=tresen-contract
 CONTENT=/var/www/html/wp-content
+STRIPE_VERSION=11.3.0
+
+# Without keys, the tests use a small copy of the Stripe API. Live keys can charge real cards.
+export STRIPE_TEST_SECRET_KEY="${STRIPE_TEST_SECRET_KEY:-}" STRIPE_TEST_PUBLISHABLE_KEY="${STRIPE_TEST_PUBLISHABLE_KEY:-}"
+case "$STRIPE_TEST_SECRET_KEY" in
+  "" | sk_test_* | rk_test_*) ;;
+  *) echo "STRIPE_TEST_SECRET_KEY is not a test key." >&2; exit 1 ;;
+esac
 
 options=(
   --network "$NAME"
@@ -16,7 +24,11 @@ options=(
   --volume "$PWD/../../packages/wp/tresen.php:$CONTENT/mu-plugins/tresen.php:ro"
   --volume "$PWD/../../packages/wp/tresen:$CONTENT/mu-plugins/tresen:ro"
   --volume "$PWD/fixture.php:$CONTENT/mu-plugins/tresen-fixture.php:ro"
+  --volume "$PWD/stripe-fake.php:$CONTENT/mu-plugins/tresen-stripe-fake.php:ro"
   --volume "$PWD/setup.php:/fixtures/setup.php:ro"
+  --volume "$PWD/php.ini:/usr/local/etc/php/conf.d/zz-contract.ini:ro"
+  --env STRIPE_TEST_SECRET_KEY
+  --env STRIPE_TEST_PUBLISHABLE_KEY
   --env WORDPRESS_DB_HOST="$NAME-db"
   --env WORDPRESS_DB_NAME=wordpress
   --env WORDPRESS_DB_USER=wordpress
@@ -28,7 +40,7 @@ options=(
 )
 
 # The Debian image owns the files with user 33.
-wp() { docker run --rm --quiet --user 33:33 --env WP_CLI_CACHE_DIR=/tmp/wp-cli "${options[@]}" "$CLI_IMAGE" php -d memory_limit=512M /usr/local/bin/wp "$@"; }
+wp() { docker run --rm --quiet --user 33:33 --env WP_CLI_CACHE_DIR=/tmp/wp-cli "${options[@]}" "$CLI_IMAGE" wp "$@"; }
 
 clean() {
   docker rm --force --volumes "$NAME-db" "$NAME-wp" >/dev/null 2>&1 || true
@@ -63,7 +75,11 @@ for version in ${WOO_VERSIONS:-11.3.1 11.4.1}; do
   wp core install --url=http://localhost:8787 --title=Contract --admin_user=admin \
     --admin_password="$(openssl rand -hex 16)" --admin_email=admin@example.com --skip-email
   wp plugin install woocommerce --version="$version" --activate
+  # After the activation of WooCommerce, the first "plugin" command ends without doing anything.
+  wp plugin list >/dev/null
+  wp plugin install woocommerce-gateway-stripe --version="$STRIPE_VERSION" --activate
+  wp plugin is-active woocommerce-gateway-stripe
   wp rewrite structure '/%postname%/'
   fixture="$(wp eval-file /fixtures/setup.php | sed -n 's/^FIXTURE //p')"
-  WOO_VERSION="$version" FIXTURE="$fixture" pnpm --dir ../.. exec vitest run --config tests/contract/vitest.config.ts
+  WOO_VERSION="$version" FIXTURE="$fixture" pnpm --dir ../.. exec vitest run --config tests/contract/vitest.config.ts ${TEST_FILES:-}
 done

@@ -21,6 +21,8 @@ Write an origin exactly as the browser sends it: lowercase, without a path and w
 | `cors.php` | Lets your shop start a cart from another domain. WooCommerce handles the rest of CORS. |
 | `returns.php` | Sends customers of your shop from the WordPress confirmation page back to your shop. Other orders stay on WordPress. |
 | `status.php` | Adds `GET /wp-json/tresen/v1/version` and `POST /wp-json/tresen/v1/order`. |
+| `attempts.php` | Remembers every checkout request, so a lost reply never leads to a second order. Limit the rate of `POST /wp-json/tresen/v1/attempt` in your web server, because everybody can call it. |
+| `stripe.php` | Confirms or cancels card payments of the plugin "WooCommerce Stripe Payment Gateway" without a delay. It needs version 11.3.0 or newer. |
 
 An origin in `TRESEN_ORIGINS` is also trusted by other parts of WordPress that use `allowed_http_origins`. So list only domains that you control.
 

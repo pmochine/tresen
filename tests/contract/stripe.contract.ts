@@ -1,0 +1,143 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { stripeCard, type StripeActions } from '../../packages/core/src/payments/stripe.ts'
+import { control, filled, fixture, fixtureState, isCheckout, value } from './shop.ts'
+
+const { stripe: mode } = await fixtureState()
+
+/** `authenticate` replaces the 3D Secure dialog, which needs a browser. */
+function card(paymentMethod: string, authenticate?: (intentId: string) => Promise<string>) {
+  const secrets: string[] = []
+  const answer = async (clientSecret: string) => {
+    secrets.push(clientSecret)
+    if (!authenticate) throw new Error('unexpected 3D Secure')
+    return { paymentIntent: { status: await authenticate(clientSecret.split('_secret_')[0]!) } }
+  }
+  const stripe: StripeActions = {
+    handleNextAction: ({ clientSecret }) => answer(clientSecret), confirmCardPayment: answer,
+  }
+  return { secrets, payment: stripeCard({ stripe, createPaymentMethod: async () => ({ paymentMethod: { id: paymentMethod } }) }) }
+}
+
+beforeEach(async () => { await control({ fault: '', capture: true }) })
+
+/** An order whose 3D Secure dialog closed without an answer. */
+async function interrupted() {
+  const { payment } = card('pm_card_threeDSecure2Required', async () => { throw new Error('page closed') })
+  const shopper = await filled(fixture.tea, 2, payment)
+  expect(value(await shopper.submit()).state).toBe('pending')
+  const attempt = (await shopper.storage.read())?.attempt
+  if (!attempt?.ref) throw new Error('no open attempt')
+  return { ...shopper, attempt, order: attempt.ref.id }
+}
+
+describe(`Stripe card (${mode})`, () => {
+  it('pays an order and empties the cart', async () => {
+    const before = await control()
+    const { submit, cart, reviewed } = await filled(fixture.tea, 2, card('pm_card_visa').payment)
+    expect(value(await submit())).toMatchObject({ state: 'paid', total: reviewed.total })
+    expect(value(await cart.get()).items).toEqual([])
+    expect(await control()).toHaveLength(before.length + 1)
+  })
+
+  it('reports a declined card and pays the same order with another card', async () => {
+    const before = await control()
+    const declined = await filled(fixture.tea, 2, card('pm_card_visa_chargeDeclined').payment)
+    expect(value(await declined.submit())).toMatchObject({ state: 'failed', serverMessage: expect.stringMatching(/declined/i) })
+    expect((await declined.storage.read())?.attempt).toBeUndefined()
+    expect(value(await declined.checkout.submit({
+      customer: declined.customer, payment: card('pm_card_visa').payment, reviewed: value(await declined.cart.get()),
+    })).state).toBe('paid')
+    expect(await control()).toHaveLength(before.length + 1)
+  })
+
+  it('stops a request before the payment if the cart opened again meanwhile', async () => {
+    const { submit, storage } = await filled(fixture.tea, 2, card('pm_card_visa').payment)
+    await control({ fault: 'closed-meanwhile' })
+    expect(await submit()).toMatchObject({ ok: false, error: { code: 'tresen_attempt_closed' } })
+    expect((await storage.read())?.attempt).toBeUndefined()
+    await control({ fault: '' })
+    expect(value(await submit()).state).toBe('paid')
+  })
+
+  it('accepts a payment that the shop captures later', async () => {
+    await control({ capture: false })
+    const { submit, cart } = await filled(fixture.tea, 2, card('pm_card_visa').payment)
+    expect(value(await submit()).state).toBe('on-hold')
+    expect(value(await cart.get()).items).toEqual([])
+  })
+
+  it('does not touch an order that another request works on', async () => {
+    const { checkout, order } = await interrupted()
+    await control({ lock: order, locked: true })
+    expect(value(await checkout.cancel())?.state).toBe('pending')
+    await control({ lock: order, locked: false })
+    expect(value(await checkout.cancel())?.state).toBe('cancelled')
+  })
+
+  it('never cancels an order if the gateway saved no payment', async () => {
+    const { checkout, storage, order } = await interrupted()
+    await control({ forget: order })
+    expect(value(await checkout.cancel())?.state).toBe('pending')
+    expect((await storage.read())?.attempt).toBeDefined()
+  })
+
+  it('does not cancel while the checkout request runs, but after its death', async () => {
+    const { checkout, attempt } = await interrupted()
+    await control({ running: attempt.id, dead: false })
+    expect(value(await checkout.cancel())?.state).toBe('pending')
+    await control({ running: attempt.id, dead: true })
+    expect(value(await checkout.cancel())?.state).toBe('cancelled')
+  })
+
+  it('never pays twice after a lost reply', async () => {
+    const before = await control()
+    const { submit, network } = await filled(fixture.tea, 2, card('pm_card_visa').payment)
+    network.intercept = async (method, path, send) => {
+      const response = await send()
+      if (isCheckout(method, path)) throw new TypeError('reply lost')
+      return response
+    }
+    expect(value(await submit()).state).toBe('paid')
+    expect(await control()).toHaveLength(before.length + 1)
+  })
+
+  it.runIf(mode === 'fake')('confirms the payment right after 3D Secure', async () => {
+    const { payment, secrets } = card('pm_card_threeDSecure2Required', async (intentId) => {
+      await control({ authenticated: intentId })
+      return 'succeeded'
+    })
+    const { submit, cart } = await filled(fixture.tea, 2, payment)
+    expect(value(await submit()).state).toBe('paid')
+    expect(secrets).toHaveLength(1)
+    expect(value(await cart.get()).items).toEqual([])
+  })
+
+  it.runIf(mode === 'fake')('does not cancel a payment that succeeded meanwhile', async () => {
+    const { payment } = card('pm_card_threeDSecure2Required', async (intentId) => {
+      await control({ authenticated: intentId })
+      return 'requires_payment_method'
+    })
+    const { submit } = await filled(fixture.tea, 2, payment)
+    expect(value(await submit()).state).toBe('paid')
+  })
+
+  it('ends the payment after a declined 3D Secure and allows a new order', async () => {
+    const { payment } = card('pm_card_threeDSecure2Required', async () => 'requires_payment_method')
+    const { submit, checkout, cart, customer, storage } = await filled(fixture.tea, 2, payment)
+    expect(value(await submit()).state).toBe('cancelled')
+    expect((await storage.read())?.attempt).toBeUndefined()
+    expect(value(await checkout.submit({
+      customer, payment: card('pm_card_visa').payment, reviewed: value(await cart.get()),
+    })).state).toBe('paid')
+  })
+
+  it('keeps an interrupted 3D Secure locked until the customer stops it', async () => {
+    const { open, cart, storage } = await interrupted()
+    expect(await cart.add(fixture.tea, 1)).toMatchObject({ ok: false, error: { code: 'attempt-open' } })
+    const reloaded = open()
+    expect(value(await reloaded.checkout.recover())?.state).toBe('pending')
+    expect(value(await reloaded.checkout.cancel())?.state).toBe('cancelled')
+    expect((await storage.read())?.attempt).toBeUndefined()
+    expect(value(await reloaded.cart.add(fixture.tea, 1)).items[0]?.quantity).toBe(3)
+  })
+})

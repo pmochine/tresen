@@ -16,7 +16,8 @@
     "build": "pnpm -r build",
     "test:php": "composer install --working-dir=packages/wp --quiet && packages/wp/vendor/bin/phpunit --configuration packages/wp/phpunit.xml",
     "test:checkout": "vitest run checkout",
-    "test:contract": "bash tests/contract/run.sh"
+    "test:contract": "bash tests/contract/run.sh",
+    "test:stripe": "bash tests/contract/stripe.sh"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

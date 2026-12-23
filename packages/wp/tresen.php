@@ -25,6 +25,8 @@ require_once __DIR__ . '/tresen/config.php';
 require_once __DIR__ . '/tresen/cors.php';
 require_once __DIR__ . '/tresen/returns.php';
 require_once __DIR__ . '/tresen/status.php';
+require_once __DIR__ . '/tresen/attempts.php';
+require_once __DIR__ . '/tresen/stripe.php';
 
 (static function (): void {
     $config = Tresen\read_config();
@@ -32,4 +34,6 @@ require_once __DIR__ . '/tresen/status.php';
     Tresen\register_cors($config['origins']);
     Tresen\register_returns($config['origins'], $config['return_url']);
     Tresen\register_status();
+    Tresen\register_attempts();
+    Tresen\register_stripe();
 })();

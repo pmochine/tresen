@@ -19,7 +19,7 @@ function register_status(): void
         // The order key grants access. POST keeps it out of addresses and access logs.
         register_rest_route('tresen/v1', '/order', [
             'methods' => 'POST',
-            'callback' => order_response(...),
+            'callback' => static fn(WP_REST_Request $request): WP_REST_Response => order_response($request),
             'permission_callback' => '__return_true',
         ]);
     });
@@ -30,11 +30,15 @@ function version_response(): WP_REST_Response
     $version = woocommerce_version();
     return $version === null
         ? respond(503, ['code' => 'tresen_woocommerce_missing', 'message' => 'WooCommerce is not active.'])
-        : respond(200, ['woocommerce' => $version]);
+        : respond(200, ['woocommerce' => $version, 'attempts' => true]);
 }
 
-/** Answers unknown orders and wrong keys alike, so nobody can find out which orders exist. */
-function order_response(WP_REST_Request $request): WP_REST_Response
+/**
+ * Answers unknown orders and wrong keys alike, so nobody can find out which orders exist.
+ *
+ * @param null|callable(WC_Order): bool $action Runs before the answer. False means that the result is not clear.
+ */
+function order_response(WP_REST_Request $request, ?callable $action = null): WP_REST_Response
 {
     if (woocommerce_version() === null) {
         return version_response();
@@ -43,9 +47,16 @@ function order_response(WP_REST_Request $request): WP_REST_Response
     $id = is_array($body) ? ($body['id'] ?? null) : null;
     $order = is_int($id) ? find_order($id, $body['key'] ?? null) : null;
 
-    return $order === null
-        ? respond(404, ['code' => 'tresen_order_not_found', 'message' => 'No order matches this reference.'])
-        : respond(200, describe_order($order));
+    if ($order === null) {
+        return respond(404, ['code' => 'tresen_order_not_found', 'message' => 'No order matches this reference.']);
+    }
+    if ($action !== null) {
+        if (!$action($order)) {
+            return respond(503, ['code' => 'tresen_payment_unclear', 'message' => 'The payment provider gave no answer.']);
+        }
+        $order = wc_get_order($order->get_id());
+    }
+    return respond(200, describe_order($order));
 }
 
 /** @return array<string, mixed> */

@@ -165,7 +165,18 @@ interface PaymentAdapter {
   readonly gateway: string
   prepare(customer: Customer, cart: Cart):
     Promise<Result<PaymentData>>
+  /** Reads the answer of the gateway. Without it, the checkout only verifies. */
+  interpret?(result: PaymentResult, orderId: number): PaymentAction
 }
+
+interface PaymentResult {
+  status: string
+  details: Readonly<Record<string, string>>
+}
+
+type PaymentAction =
+  | { kind: 'verify' }
+  | { kind: 'challenge'; run(): Promise<'completed' | 'declined'> }
 
 interface CheckoutInput {
   customer: Customer
@@ -175,12 +186,14 @@ interface CheckoutInput {
 
 type Outcome =
   | {
-      state: 'paid' | 'awaiting-transfer' | 'pending'
+      state: 'paid' | 'awaiting-transfer' | 'on-hold' | 'pending'
            | 'failed' | 'cancelled' | 'refunded'
       orderId: number
       total: Money
       /** Fields that the shop adds with its own PHP filter. */
       extra: Readonly<Record<string, unknown>>
+      /** Untrusted plain text, for example why the bank declined the card. */
+      serverMessage?: string
     }
   | { state: 'unknown'; orderId?: number }
   | { state: 'check-email' }
@@ -190,11 +203,13 @@ interface CheckoutApi {
   verify(ref: OrderRef): Promise<Result<Outcome>>
   /** Null if no checkout is open. */
   recover(): Promise<Result<Outcome | null>>
+  /** Ends an open payment, if the payment provider allows it. */
+  cancel(): Promise<Result<Outcome | null>>
   subscribe(listener: (state: CheckoutState) => void): () => void
 }
 
 type CheckoutState =
-  | 'idle' | 'preparing' | 'submitting' | 'verifying'
+  | 'idle' | 'preparing' | 'submitting' | 'challenging' | 'verifying'
   | Outcome['state'] | 'error'
 
 declare function createClient(options: {
@@ -209,10 +224,7 @@ declare function createClient(options: {
 }
 ```
 
-Stage 6 adds the payment result, `interpret()`, the actions `redirect` and `challenge`, their states and `allowedPaymentHosts`. Before card payments work, stage 6 must also solve two lockouts:
-
-- If a card order never leaves the browser, the server has no proof of that. The cart then stays locked until its token expires.
-- If the shop deletes the order of an open attempt, the status request returns 404 and the attempt stays open.
+The PayPal adapter will add the action `redirect` and the option `allowedPaymentHosts`.
 
 ### Transport and cart
 
@@ -245,38 +257,44 @@ The minimum WooCommerce version is **11.3.1**. Before submission, read the insta
 | `idle → preparing` | Guard immediately. Snapshot the reviewed revision and total before awaiting anything. |
 | `preparing` | Validate input, update addresses and refresh. Check shipping and gateway availability. If revision, amount, currency or precision differs, require renewed confirmation. Prepare payment. |
 | `submitting` | Atomically reserve the matching revision with a unique attempt ID and gateway. If storage fails or another attempt exists, stop. Send one checkout POST. |
-| Proven pre-payment rejection | Release only the matching attempt. Return a structured error and enter `error`. |
+| The server has no order for the attempt | Release only the matching attempt. Return a structured error and enter `error`. |
 | Order reference received | Before verification, challenge or redirect, persist it alongside the shared attempt. |
-| `challenging` / `redirect` | Execute the validated action once. |
+| `challenging` | Execute the validated action once. |
 | `verifying` | Poll the status endpoint within a fixed budget. Verify every challenge result. |
-| `declined` with payable `pending` | Only an explicit SDK refusal qualifies. Release the matching attempt and enter `error` with a `gateway` error. Allow manual resubmission. |
-| Other `pending`, including after `completed` | Keep the lock and credentials. Allow status checks only. |
+| `declined`, or an error with a payable order | Ask Stripe to cancel the payment. Release the attempt only if Stripe confirms it. |
+| `completed` with a `pending` order | Ask Stripe for the result and finish the order. |
+| Other `pending` | Keep the lock and credentials. Offer `recover()` and `cancel()`. |
 | `unknown` | Keep the lock. Offer `recover()`. |
-| `check-email` | End the matching attempt. Suggest checking the order email. Make no payment claim. |
-| Verified terminal outcome | Return order ID and actual total with currency. Reconcile the matching cart and release its attempt. |
+| `check-email` | The shop deleted the order. End the matching attempt. Suggest checking the order email. Make no payment claim. |
+| Verified terminal outcome | Return order ID and actual total with currency. After an accepted order, retire the session. After `failed` or `cancelled`, only release the attempt. |
 
 ### Totals and lost responses
 
-Send the reviewed amount as a digits-only minor-unit string in `expected_total`. After the client comparison, the server rejects only increases. If `woocommerce_rest_checkout_total_mismatch` occurs, refresh and require confirmation. On `woocommerce_rest_checkout_order_locked` or `woocommerce_rest_checkout_session_changed`, enter `unknown`. Another checkout may be processing.
+Send the reviewed amount as a digits-only minor-unit string in `expected_total`. After the client comparison, the server rejects only increases. If `woocommerce_rest_checkout_total_mismatch` occurs, refresh and require confirmation.
 
-Only an allowlist of server codes proves a rejection before the payment. After dispatch, treat network loss, unreadable responses and ambiguous errors as `unknown`. A generic payment error cannot establish rejection. Never automatically retry checkout, even after authentication errors. On timeout, enter `unknown` and keep the late response handler. Match updates by attempt ID. Never unlock on elapsed time. Across devices or storage resets, browser coordination cannot guarantee exactly-once execution.
+The checkout request carries the attempt ID in the field `tresen_attempt`. The server registers it before anything else happens, and the first writer of an ID wins. After an error or a lost response, the client asks `POST /tresen/v1/attempt` what became of the ID:
+
+| Answer | Meaning |
+|---|---|
+| An order reference | Persist it and verify. |
+| `closed` | The request never arrived. The question itself closed the ID, so the server refuses the request if it arrives later. |
+| `finished` without an order | WooCommerce rejected the request before the payment. |
+| `started` without an order | The request still runs. Ask again, then return `unknown`. |
+| `missing` | WooCommerce placed an order, but it is gone. If the answer stays the same for seven seconds, return `check-email`. |
+
+If a request stays silent for two minutes, the server closes its ID. If that request continues later, it stops before the payment. If a request with an order stays silent for ten minutes, the server treats it as dead, so `cancel()` can ask Stripe to end its payment. No other elapsed time unlocks a cart. Never automatically retry checkout. On timeout, keep the late response handler. Match updates by attempt ID. Across devices or storage resets, browser coordination cannot guarantee exactly-once execution.
 
 ### Recovery and verification
 
-After reload or tab closure, restore the shared attempt. If it contains a reference, `recover()` calls `verify` directly. Otherwise call `GET /checkout` with the same cart token.
+After reload or tab closure, restore the shared attempt. If it contains a reference, `recover()` calls `verify` directly. Otherwise it asks the attempt registry, as after a lost response.
 
-- If a valid `order_id` and `order_key` exist, persist them together and verify. Only eligible drafts or reusable unpaid orders are available here. Reuse depends on cart and session checks.
-- If the response has zero ID and an empty key, refresh the same session's cart. Only a confirmed empty cart yields `check-email`.
-- If the session expired, end the attempt with `check-email`, because the server finished all its requests long ago.
-- Otherwise remain `unknown`. If recovery stays inconclusive, request merchant reconciliation.
-
-Bank transfers and free orders are the exception, because no gateway can charge the customer. If all four checks in seven seconds find no order and a filled cart, `recover()` ends the attempt with `order-not-placed`. If the order exists and all four checks show that its payment never started, `recover()` ends the attempt with `payment-not-started`. The next try reuses that order.
+If a bank transfer or a free order exists and all four checks in seven seconds show that its payment never started, `recover()` ends the attempt with `payment-not-started`. The next try reuses that order.
 
 Before analytics starts, consume return credentials and strip sensitive URL parameters. If an explicit reference differs from the stored one, show that order and leave the attempt alone. Invalid credentials stop verification without releasing the attempt.
 
-For an open attempt, require the expected gateway before any claim except `failed`, `cancelled` and `refunded`. If evidence conflicts or the order is still a draft, keep `unknown`. For `paid`, require `processing` or `completed` and `needs_payment === false`. Map bank transfer `on-hold` to `awaiting-transfer` and online `on-hold` to `pending`. Preserve verified `failed`, `cancelled` and `refunded` separately. Never infer success from storage, redirects or SDK results.
+For an open attempt, require the expected gateway before any claim except `failed`, `cancelled` and `refunded`. If evidence conflicts or the order is still a draft, keep `unknown`. For `paid`, require `processing` or `completed` and `needs_payment === false`. Map bank transfer `on-hold` to `awaiting-transfer`. An online order that is `on-hold` is placed, but the shop must first capture or examine the payment. Preserve verified `failed`, `cancelled` and `refunded` separately. Never infer success from storage, redirects or SDK results.
 
-After confirmation, refresh the cart. Retire only the matching revision. If ownership is uncertain, skip destructive cleanup. Cleanup failure cannot reverse a verified outcome.
+Stripe does not empty the cart after 3D Secure, because its confirmation runs without the cart token. So retire the whole session with the matching attempt. Cleanup failure cannot reverse a verified outcome.
 
 ## 4. Payment adapters
 
@@ -292,6 +310,8 @@ Load one MU plugin, `tresen.php`. At initialization, it validates the origins an
 
 - `cors.php` adds the exact origins to the list of WordPress. WooCommerce answers preflights, sets `Vary: Origin` and exposes `Cart-Token` itself, so Tresen does not repeat that. Without a valid cart token, WooCommerce accepts only listed origins.
 - `returns.php` marks orders whose request comes from a listed origin, because the checkout block on WordPress also uses the Store API. It routes order-received returns of marked orders to the configured frontend with the reference in the URL fragment. Preserve gateway callbacks and original URLs for missing orders. Defer classic filters and cancellation markers until PayPal.
+- `attempts.php` registers every checkout request in the options table and answers `POST /tresen/v1/attempt`. The daily session cleanup of WooCommerce deletes entries after 30 days, and entries without an order after one day. Everybody can create such entries, so a shop with much traffic limits the rate of this route in its web server.
+- `stripe.php` adds `POST /tresen/v1/order/confirm` and `/cancel`. Without them, an order waits at least two minutes after 3D Secure, because the gateway delays its webhook. Both routes need the order key, hold the payment lock of the gateway and trust only the answer of Stripe. If nobody can ask Stripe, both return `503`, so the client does not trust the status of the order. Before the client reports `failed`, it asks `/confirm`.
 - `status.php` exposes the installed WooCommerce version separately from protected order lookup. Accept credentials in the request body. Compare keys with `hash_equals`. For unknown orders and incorrect credentials, return identical `404` responses. Set `Cache-Control: no-store`. Return status, gateway, payment requirement, conflicting evidence and the total in the money format of the Store API. A shop PHP filter may add fields such as line items. Exclude personal data.
 
 CORS never replaces authentication. Keep credentials and request bodies out of logs.
@@ -301,7 +321,7 @@ CORS never replaces authentication. Keep credentials and request bodies out of l
 - **Vitest** covers lazy bootstrap, caching, response validation, untrusted messages, money precision, revision rotation, token ordering, queue recovery, stale quantities and cart summaries. Test version gating, both total directions, simultaneous tabs, blocked storage, duplicate clicks, late responses, recovery branches, marker-only returns, payment-state mapping, order-received URLs, malicious redirects and SDK lifecycle.
 - **PHPUnit** covers configuration, CORS, callback precedence, version reporting, authorization, uniform errors, totals and filter extensions.
 - **Container contracts** pin WordPress, database and WooCommerce images. Run the MU plugins on 11.3.1 and 11.4.1 with synthetic runtime data. Exercise guest sessions, shipping, coupons, bank transfer, verification, locks and session conflicts. Assert server rejection of increases. Drop the POST response and call `recover()` without replay. Check reusable orders and empty carts. Fail CI on unavailable probes or drift in payloads, arguments, nested schemas, enums or gateways.
-- **Stripe sandbox** gates support on verified success, explicit decline with retry, network loss under lock, `confirmCardPayment` after `requires_action`, locked `pending` until webhook confirmation and interrupted returns.
+- **Stripe** runs with the real gateway plugin. In CI, `stripe-fake.php` answers instead of Stripe, so the tests need no account. With test keys, `pnpm test:stripe` runs the same tests against the Stripe sandbox. The success of a real 3D Secure dialog needs a browser, so it waits for the example shop of stage 7.
 
 ## 7. Build sequence
 
@@ -314,9 +334,11 @@ Each stage adds a required CI check. Keep earlier checks running. Package paths 
 | 3. Cart | `core/src/{client,cart,cart-contents}.ts` | Complete summaries, serialized mutations and conflict recovery | `pnpm test:cart` |
 | 4. WordPress | `wp/tresen.php`, `wp/tresen/{config,cors,returns,status}.php`, `wp/tests/` | PHPUnit setup, version probe, protected totals and safe returns | `pnpm test:php` |
 | 5. Checkout | `core/src/checkout/`, `core/src/payments/bacs.ts`, `tests/contract/` | Version gate, client checks in both directions, server rejection of increases, verified transfer and lost-response recovery | `pnpm test:contract` |
-| 6. Stripe | `core/src/payments/stripe.ts`, sandbox suite | Explicit declines allow retry. After `completed`, `pending` stays locked. | `pnpm test:stripe` |
+| 6. Stripe | `core/src/payments/stripe.ts`, `wp/tresen/{attempts,stripe}.php`, `tests/contract/stripe*` | Payment, decline with retry, lost response, 3D Secure and its interruption | `pnpm test:contract`, `pnpm test:stripe` |
 | 7. Nuxt | `nuxt/src/`, `examples/nuxt/`, integration docs | SSR isolation, cross-tab recovery, SDK lifecycle and safe old returns | `pnpm test:nuxt` |
 
 ## 8. Compatibility and migration
 
 Publish a tested gateway matrix. Keep selling and shipping countries independent. Delegate postal validation to the server. Before migration, require PayPal, wallet and operational parity. Replace superseded implementations completely.
+
+Known limit: if the connection between WordPress and Stripe times out, the Stripe gateway 11.3.0 marks the order as `failed` and saves no payment, although Stripe may have charged the card. Tresen cannot detect this. If the server stops between the payment and the note about it, the order stays `pending` without a payment ID. The same happens if the payment never started, because another request held the lock of the gateway. Then `cancel()` changes nothing, and the cart stays locked until somebody cancels the order. The merchant must search for the payment in Stripe first. WooCommerce can also cancel unpaid orders on its own after the time in "Hold stock", and the gateway does not refund a payment that it does not know. So this case can still lead to a second payment. A search in Stripe by the metadata of the order would close this gap. Its duplicate protection covers only the same email address and cart.

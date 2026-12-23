@@ -1,0 +1,5 @@
+packages:
+  - packages/*
+
+# Wait three days before a new release enters the lockfile.
+minimumReleaseAge: 4320

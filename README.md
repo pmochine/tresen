@@ -4,7 +4,7 @@
 
 Headless checkout for WooCommerce, built on the official Store API. You build the shop. Tresen handles the counter.
 
-> Status: planning. Nothing is published yet.
+> Status: early development. Nothing is published yet.
 
 ## Planned packages
 

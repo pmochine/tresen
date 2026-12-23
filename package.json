@@ -1,0 +1,22 @@
+{
+  "name": "tresen-workspace",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "pnpm@12.29.0",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "check": "pnpm typecheck && pnpm test && pnpm build",
+    "typecheck": "tsc -p packages/core/tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:transport": "vitest run packages/core/test/transport.test.ts packages/core/test/session.test.ts packages/core/test/money.test.ts packages/core/test/errors.test.ts packages/core/test/token.test.ts",
+    "build": "pnpm -r build"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

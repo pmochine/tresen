@@ -315,7 +315,7 @@ PayPal cannot end an order that nobody approved, so `paypal.php` gives every Pay
 - Tresen always sets the intent `CAPTURE`, because with `AUTHORIZE` a later change of the order status moves the money.
 - If the customer cancels at PayPal, or if the return fails, they arrive at the return URL of the shop.
 
-The reCAPTCHA of the gateway needs a new token for every order. The adapter takes a function for that. There is no copy of the PayPal API, so the contract tests need the keys of a sandbox app, and CI skips them. A payment that a customer approves needs a login at PayPal, so a person must test it.
+The reCAPTCHA of the gateway needs a new token for every order. The adapter takes a function for that. There is no copy of the PayPal API, so the contract tests need the keys of a sandbox app, and CI skips them. These tests do not approve a payment, because that happens on the website of PayPal. On 2026-12-23 we paid in the example shop as a guest with a published test card. A second run cancelled the order first and paid in the old PayPal tab afterward, and the plugin captured no money.
 
 ## 5. WordPress integration
 

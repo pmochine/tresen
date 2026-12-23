@@ -242,4 +242,15 @@ final class PayPalTest extends TestCase
             self::assertSame('https://wp.example/checkout', $url());
         }
     }
+
+    public function test_sends_only_its_own_customers_to_the_shop_after_the_payment(): void
+    {
+        $wp = 'https://wp.example/checkout/order-received/7/?key=wc_order_secret';
+        $url = static fn(?WC_Order $order): string => apply_filters('woocommerce_get_return_url', $wp, $order);
+        $_GET = ['wc-ajax' => 'ppc-return-url', 'token' => self::ID];
+        self::assertSame('https://shop.example/checkout/complete#tresen_order=7&tresen_key=' . Fake::$orders[7]->get_order_key(), $url(Fake::$orders[7]));
+        self::assertSame($wp, $url(null));
+        $_GET['token'] = 'FOREIGN';
+        self::assertSame($wp, $url(Fake::$orders[7]));
+    }
 }

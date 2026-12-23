@@ -67,7 +67,12 @@ function return_target(string $return_url): ?string
     if ($order === null || $order->get_meta(ORDER_MARK) !== 'yes') {
         return null;
     }
-    // Browsers do not send a fragment to servers, so the key stays out of access logs.
+    return shop_link($return_url, $order);
+}
+
+/** Browsers do not send a fragment to servers, so the key stays out of access logs. */
+function shop_link(string $return_url, WC_Order $order): string
+{
     return $return_url . '#' . http_build_query([
         'tresen_order' => $order->get_id(),
         'tresen_key' => $order->get_order_key(),

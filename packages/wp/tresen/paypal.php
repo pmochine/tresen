@@ -83,12 +83,16 @@ function register_paypal(?string $return_url): void
     }
 }
 
-/** After an error, the gateway sends the customer to the checkout page of WordPress. */
+/**
+ * After an error, the gateway sends the customer to the checkout page of WordPress. WooCommerce
+ * also builds the address of the confirmation page from that page, so both need a filter.
+ */
 function register_paypal_return(string $return_url): void
 {
     $returning = static fn(): bool => ($_GET['wc-ajax'] ?? null) === 'ppc-return-url'
         && is_string($_GET['token'] ?? null) && ticket_state($_GET['token']) !== null;
     add_filter('woocommerce_get_checkout_url', static fn(string $url): string => $returning() ? $return_url : $url);
+    add_filter('woocommerce_get_return_url', static fn(string $url, ?WC_Order $order = null): string => $order !== null && $returning() ? shop_link($return_url, $order) : $url, 10, 2);
     add_filter('allowed_redirect_hosts', static fn(array $hosts): array => $returning() ? [...$hosts, parse_url($return_url, PHP_URL_HOST)] : $hosts);
 }
 

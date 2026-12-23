@@ -18,7 +18,7 @@ describe('parseMinor', () => {
 describe('parseMoney', () => {
   const totals = { currency_code: 'EUR', currency_minor_unit: 2, total_price: '1999' }
 
-  it.each([['JPY', 0], ['EUR', 2], ['KWD', 3]])('preserves the precision of %s', (currency, minorUnit) => {
+  it.each([['JPY', 0], ['EUR', 2], ['KWD', 3], ['BTC', 8]])('preserves the precision of %s', (currency, minorUnit) => {
     expect(parseMoney({ currency_code: currency, currency_minor_unit: minorUnit, total_price: '1999' }, 'total_price'))
       .toEqual({ ok: true, value: { amount: 1999, currency, minorUnit } })
   })

@@ -1,0 +1,113 @@
+<?php
+
+declare(strict_types=1);
+
+// Small stand-ins for WordPress and WooCommerce. The contract tests use the real ones.
+
+define('ABSPATH', __DIR__);
+
+final class Fake
+{
+    /** @var array<string, list<array{callable, int}>> */
+    public static array $hooks = [];
+    /** @var array<string, array<string, mixed>> */
+    public static array $routes = [];
+    /** @var array<int, object> */
+    public static array $orders = [];
+    public static bool $received_page = false;
+    public static int $order_received = 0;
+    public static int $decimals = 2;
+    public static bool $admin = true;
+
+    public static function reset(): void
+    {
+        self::$hooks = self::$routes = self::$orders = [];
+        self::$received_page = false;
+        self::$order_received = 0;
+        self::$decimals = 2;
+        self::$admin = true;
+        $_GET = [];
+    }
+}
+
+class WC_Order
+{
+    public function __construct(
+        private int $id = 7,
+        private string $key = 'wc_order_secret',
+        private string $status = 'processing',
+        private string $total = '19.99',
+        private ?object $date_paid = null,
+        private array $meta = [],
+    ) {
+    }
+
+    public function get_id(): int { return $this->id; }
+    public function get_order_key(): string { return $this->key; }
+    public function get_status(): string { return $this->status; }
+    public function get_total(): string { return $this->total; }
+    public function get_meta(string $name): mixed { return $this->meta[$name] ?? ''; }
+    public function update_meta_data(string $name, mixed $value): void { $this->meta[$name] = $value; }
+    public function delete_meta_data(string $name): void { unset($this->meta[$name]); }
+    public function get_date_paid(): ?object { return $this->date_paid; }
+    public function get_currency(): string { return 'EUR'; }
+    public function get_payment_method(): string { return 'bacs'; }
+    public function needs_payment(): bool { return $this->status === 'pending'; }
+}
+
+final class WC_Order_Refund
+{
+}
+
+final class WP_REST_Request
+{
+    public function __construct(private mixed $body = null, private ?string $origin = null)
+    {
+    }
+
+    public function get_header(string $name): ?string { return $name === 'origin' ? $this->origin : null; }
+    public function get_json_params(): mixed { return $this->body; }
+}
+
+final class WP_REST_Response
+{
+    /** @var array<string, string> */
+    public array $headers = [];
+
+    public function __construct(public mixed $data, public int $status)
+    {
+    }
+
+    public function header(string $name, string $value): void { $this->headers[$name] = $value; }
+}
+
+function add_filter(string $hook, callable $callback, int $priority = 10, int $arguments = 1): void { Fake::$hooks[$hook][] = [$callback, $priority]; }
+function add_action(string $hook, callable $callback, int $priority = 10, int $arguments = 1): void { add_filter($hook, $callback, $priority); }
+
+function apply_filters(string $hook, mixed $value, mixed ...$arguments): mixed
+{
+    foreach (Fake::$hooks[$hook] ?? [] as [$callback]) {
+        $value = $callback($value, ...$arguments);
+    }
+    return $value;
+}
+
+function do_action(string $hook, mixed ...$arguments): void
+{
+    foreach (Fake::$hooks[$hook] ?? [] as [$callback]) {
+        $callback(...$arguments);
+    }
+}
+
+/** @param array<string, mixed> $options */
+function register_rest_route(string $namespace, string $path, array $options): void { Fake::$routes[$namespace . $path] = $options; }
+function current_user_can(string $capability): bool { return Fake::$admin && $capability === 'manage_options'; }
+function esc_html(string $text): string { return htmlspecialchars($text, ENT_QUOTES); }
+function is_order_received_page(): bool { return Fake::$received_page; }
+function get_query_var(string $name): mixed { return $name === 'order-received' ? Fake::$order_received : ''; }
+function wc_get_order(int $id): object|false { return Fake::$orders[$id] ?? false; }
+function wc_get_price_decimals(): int { return Fake::$decimals; }
+
+foreach (['config', 'cors', 'returns', 'status'] as $file) {
+    require_once dirname(__DIR__) . "/tresen/{$file}.php";
+}

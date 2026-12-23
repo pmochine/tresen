@@ -294,11 +294,11 @@ Later, test wallet shipping, amount synchronization and confirmation separately.
 
 ## 5. WordPress integration
 
-Load three independently configurable MU plugins. At initialization, validate origins, frontend URLs and routes from constants or a PHP array. If configuration is missing or invalid, disable the affected capability with an actionable diagnostic.
+Load one MU plugin, `tresen.php`. At initialization, it validates the origins and the return URL from two constants. If a constant is missing or invalid, it turns off the affected capability and shows an actionable diagnostic.
 
-- `cors.php` allows exact origins, sets `Vary: Origin` and exposes cart headers. Handle genuine preflights consistently. Preserve schema `OPTIONS` and unrelated WordPress policies.
-- `returns.php` routes Store API order-received returns to the configured frontend. Preserve gateway callbacks and original URLs for missing orders. Defer classic filters and cancellation markers until PayPal.
-- `status.php` exposes the installed WooCommerce version separately from protected order lookup. Accept credentials in the request body. Compare keys with `hash_equals`. For unknown orders and incorrect credentials, return identical `404` responses. Set `Cache-Control: no-store`. Return status, gateway, payment requirement, conflicting evidence and total as `Money`. A shop PHP filter may add fields such as line items. Exclude personal data.
+- `cors.php` adds the exact origins to the list of WordPress. WooCommerce answers preflights, sets `Vary: Origin` and exposes `Cart-Token` itself, so Tresen does not repeat that. Without a valid cart token, WooCommerce accepts only listed origins.
+- `returns.php` marks orders whose request comes from a listed origin, because the checkout block on WordPress also uses the Store API. It routes order-received returns of marked orders to the configured frontend with the reference in the URL fragment. Preserve gateway callbacks and original URLs for missing orders. Defer classic filters and cancellation markers until PayPal.
+- `status.php` exposes the installed WooCommerce version separately from protected order lookup. Accept credentials in the request body. Compare keys with `hash_equals`. For unknown orders and incorrect credentials, return identical `404` responses. Set `Cache-Control: no-store`. Return status, gateway, payment requirement, conflicting evidence and the total in the money format of the Store API. A shop PHP filter may add fields such as line items. Exclude personal data.
 
 CORS never replaces authentication. Keep credentials and request bodies out of logs.
 
@@ -318,7 +318,7 @@ Each stage adds a required CI check. Keep earlier checks running. Package paths 
 | 1. Workspace | Manifests, TypeScript and CI configuration | Node 26, strict TypeScript, MIT metadata, Vitest and framework-free core imports | `pnpm check` |
 | 2. Transport | `core/src/{transport,queue,session,money,errors}.ts` | Lazy sessions, ordered writes, validated money and bounded reads | `pnpm test:transport` |
 | 3. Cart | `core/src/{client,cart,cart-contents}.ts` | Complete summaries, serialized mutations and conflict recovery | `pnpm test:cart` |
-| 4. WordPress | `wp/{loader,config,cors,returns,status}.php`, `wp/tests/` | PHPUnit setup, version probe, protected totals and safe returns | `pnpm test:php` |
+| 4. WordPress | `wp/tresen.php`, `wp/tresen/{config,cors,returns,status}.php`, `wp/tests/` | PHPUnit setup, version probe, protected totals and safe returns | `pnpm test:php` |
 | 5. Checkout | `core/src/checkout/`, `core/src/payments/bacs.ts`, `tests/contract/`, `compose.yaml` | Version gate, client checks in both directions, server rejection of increases, verified transfer and lost-response recovery | `pnpm test:contract` |
 | 6. Stripe | `core/src/payments/stripe.ts`, sandbox suite | Explicit declines allow retry. After `completed`, `pending` stays locked. | `pnpm test:stripe` |
 | 7. Nuxt | `nuxt/src/`, `examples/nuxt/`, integration docs | SSR isolation, cross-tab recovery, SDK lifecycle and safe old returns | `pnpm test:nuxt` |

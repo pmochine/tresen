@@ -10,10 +10,11 @@
   "scripts": {
     "check": "pnpm typecheck && pnpm test && pnpm build",
     "typecheck": "tsc -p packages/core/tsconfig.json --noEmit",
-    "test": "vitest run",
+    "test": "vitest run && pnpm test:php",
     "test:transport": "vitest run transport session money errors token",
     "test:cart": "vitest run cart",
-    "build": "pnpm -r build"
+    "build": "pnpm -r build",
+    "test:php": "composer install --working-dir=packages/wp --quiet && packages/wp/vendor/bin/phpunit --configuration packages/wp/phpunit.xml"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

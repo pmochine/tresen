@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Cart, Customer } from '../src/cart.ts'
 import { parseContents } from '../src/cart-contents.ts'
 import { createClient } from '../src/client.ts'
@@ -51,6 +51,8 @@ function setup(handlers: Handler[], stored: Session | null = session, storage: S
   return { cart, calls, storage }
 }
 
+afterEach(() => { vi.useRealTimers() })
+
 function value(result: Result<Cart>): Cart {
   if (!result.ok) throw new Error(result.error.code)
   return result.value
@@ -88,6 +90,18 @@ describe('parseContents', () => {
     }))).toMatchObject({ ok: true, value: {
       tax: { amount: -5 }, rates: [{ packageId: 'fresh' }], issues: [{ code: '7', serverMessage: 'Sold out' }],
     } })
+  })
+
+  it('accepts a negative line, for example a discount from a plugin', () => {
+    const [line] = cartBody({ a: 1 }).items
+    expect(parseContents(cartBody({}, { items: [{ ...line, totals: { ...line!.totals, line_total: '-5' } }] })))
+      .toMatchObject({ ok: true, value: { items: [{ total: { net: { amount: -5 } } }] } })
+  })
+
+  it('accepts a shipping rate without an ID', () => {
+    const [shipment] = cartBody().shipping_rates
+    expect(parseContents(cartBody({}, { shipping_rates: [{ ...shipment, shipping_rates: [{ ...shipment!.shipping_rates[0], rate_id: '' }] }] })))
+      .toMatchObject({ ok: true, value: { rates: [{ id: '' }] } })
   })
 
   it('skips an item whose product no longer exists', () => {
@@ -188,6 +202,15 @@ describe('revision', () => {
     const { cart, storage } = setup([async () => { during = await storage.read(); throw new TypeError('offline') }])
     expect(await cart.add(7, 1)).toMatchObject({ ok: false, error: { kind: 'transport', delivery: 'unknown' } })
     expect(during).not.toMatchObject({ cartRevision: 'c0' })
+  })
+
+  it('stays unknown and keeps the new revision if a change times out', async () => {
+    vi.useFakeTimers()
+    const { cart, storage } = setup([() => new Promise<Response>(() => {})])
+    const adding = cart.add(7, 1)
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(await adding).toMatchObject({ ok: false, error: { kind: 'transport', code: 'timeout', delivery: 'unknown' } })
+    expect(await storage.read()).not.toMatchObject({ cartRevision: 'c0' })
   })
 
   it.each(['update', 'remove'] as const)('changes before an %s leaves', async (kind) => {

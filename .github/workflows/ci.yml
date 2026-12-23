@@ -21,5 +21,15 @@ jobs:
         with:
           node-version: 26
           cache: pnpm
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: '8.2'
+          coverage: none
+      - name: Make sure that the plugin runs on the oldest supported PHP
+        run: find packages/wp/tresen.php packages/wp/tresen -name '*.php' -print0 | xargs -0 -n1 php -l
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: '8.5'
+          coverage: none
       - run: pnpm install --frozen-lockfile
       - run: pnpm check

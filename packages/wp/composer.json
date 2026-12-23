@@ -1,0 +1,15 @@
+{
+  "name": "tresen/wp",
+  "description": "Development tools for the Tresen WordPress plugin",
+  "type": "project",
+  "license": "MIT",
+  "require": {
+    "php": ">=8.2"
+  },
+  "require-dev": {
+    "phpunit/phpunit": "^13.5"
+  },
+  "config": {
+    "sort-packages": true
+  }
+}

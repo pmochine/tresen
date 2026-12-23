@@ -26,6 +26,6 @@ The checkout lists the test cards. Use any date in the future and any three digi
 | Pay with 4000 0000 0000 0002 | The bank declines the card, and you can try another one. |
 | Open the shop in a second tab | Both tabs show the same cart. |
 
-To see Google Pay, run `pnpm example:https` and open https://localhost:3000. The button appears only if your browser trusts the certificate of the development server. Apple Pay needs a public domain that you registered at Stripe, so it does not appear here.
+To see Google Pay, run `pnpm example:https` and open https://localhost:3000. If your browser does not trust the certificate of the development server, the button does not appear. Google Pay must also be on in the payment settings of your Stripe test account. Apple Pay needs a public domain that you registered at Stripe, so it does not appear here.
 
 Never enter a real card.

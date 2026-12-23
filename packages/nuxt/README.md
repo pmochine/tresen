@@ -43,9 +43,9 @@ Show the buttons after the customer entered the address and the shipping method,
 const { status } = useTresenWallet(container, ({ payment, reviewed }) => submit({ customer, payment, reviewed }))
 ```
 
-If the cart changes while the wallet is open, the checkout refuses the order and nobody pays. The `status` is `unavailable` if the browser has no wallet, or if WooCommerce and Stripe count the currency in different units.
+If the cart changes while the wallet is open, the checkout refuses the order and nobody pays. If the browser has no wallet, or if WooCommerce and Stripe count the currency in different units, the `status` is `unavailable`.
 
-Stripe shows the buttons only on HTTPS. Turn on both wallets in the payment settings of your Stripe account, and register your domain there for Apple Pay. Google Pay also hides its button if the browser does not trust the certificate.
+Stripe shows the buttons only on HTTPS. Turn on both wallets in the payment settings of your Stripe account, and register your domain there for Apple Pay. If the browser does not trust the certificate, Google Pay also hides its button.
 
 ## Confirmation page
 

@@ -1,0 +1,23 @@
+import type { Amount, Money, TresenError } from '@tresen/core'
+
+/** Gives the exact decimal text to the formatter, so no floating point number is involved. */
+export const formatMinor = (amount: number, currency: string, minorUnit: number): string =>
+  new Intl.NumberFormat('en-IE', { style: 'currency', currency }).format(`${amount}E-${minorUnit}` as `${number}`)
+
+export const formatMoney = ({ amount, currency, minorUnit }: Money): string => formatMinor(amount, currency, minorUnit)
+
+export const formatGross = ({ net, tax }: Amount): string =>
+  formatMoney({ ...net, amount: (net.amount + tax.amount) as Money['amount'] })
+
+const TEXTS: Record<string, string> = {
+  'cart-changed': 'Your cart changed in the meantime. Please look at it again and confirm once more.',
+  'total-changed': 'The total changed. Please look at it again and confirm once more.',
+  'attempt-open': 'A payment is still open. Finish or cancel it first.',
+  'gateway-unavailable': 'This payment method is not available.',
+  'shipping-not-selected': 'Please choose a shipping method.',
+  'order-not-placed': 'Your order did not reach the shop. You can safely try again.',
+  'payment-not-started': 'The payment did not start. You can safely try again.',
+  'storage-unavailable': 'Your browser blocks the storage that the checkout needs.',
+}
+
+export const explain = (error: TresenError): string => TEXTS[error.code] ?? error.serverMessage ?? `Something went wrong (${error.code}).`

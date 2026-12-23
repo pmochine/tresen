@@ -1,0 +1,21 @@
+{
+  "name": "tresen-example-nuxt",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "nuxt dev --host localhost --port 3000",
+    "build": "nuxt build",
+    "typecheck": "nuxt typecheck"
+  },
+  "dependencies": {
+    "@tresen/core": "workspace:*",
+    "@tresen/nuxt": "workspace:*",
+    "nuxt": "^4.7.1",
+    "vue": "^3.5.40"
+  },
+  "devDependencies": {
+    "typescript": "~6.0.3",
+    "vue-tsc": "^3.4.0"
+  }
+}

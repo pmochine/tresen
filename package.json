@@ -9,17 +9,22 @@
   },
   "scripts": {
     "check": "pnpm typecheck && pnpm test && pnpm build",
-    "typecheck": "tsc -p packages/core/tsconfig.json --noEmit",
+    "typecheck": "pnpm --filter @tresen/core build && tsc -p packages/core/tsconfig.json --noEmit && tsc -p packages/nuxt/tsconfig.json --noEmit",
     "test": "vitest run && pnpm test:php",
     "test:transport": "vitest run transport session money errors token",
     "test:cart": "vitest run cart",
-    "build": "pnpm -r build",
+    "build": "pnpm -r --filter './packages/*' build",
     "test:php": "composer install --working-dir=packages/wp --quiet && packages/wp/vendor/bin/phpunit --configuration packages/wp/phpunit.xml",
     "test:checkout": "vitest run checkout",
     "test:contract": "bash tests/contract/run.sh",
-    "test:stripe": "bash tests/contract/stripe.sh"
+    "test:stripe": "bash tests/contract/stripe.sh",
+    "typecheck:example": "pnpm build && pnpm --filter tresen-example-nuxt typecheck",
+    "example": "bash examples/nuxt/start.sh",
+    "test:nuxt": "bash tests/browser/run.sh",
+    "test:nuxt:stripe": "bash tests/browser/run.sh stripe"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"

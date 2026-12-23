@@ -1,5 +1,10 @@
 packages:
   - packages/*
+  - examples/*
+
+# It works without its install script.
+allowBuilds:
+  esbuild: false
 
 # Wait three days before a new release enters the lockfile.
 minimumReleaseAge: 4320

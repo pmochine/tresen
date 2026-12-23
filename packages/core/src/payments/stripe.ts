@@ -3,14 +3,14 @@ import type { Cart, Customer } from '../cart.ts'
 import { fail, ok } from '../errors.ts'
 
 export interface StripeError {
-  type?: string
-  code?: string
-  message?: string
+  type?: string | undefined
+  code?: string | undefined
+  message?: string | undefined
 }
 
 interface IntentResult {
-  paymentIntent?: { status: string }
-  error?: StripeError
+  paymentIntent?: { status: string } | undefined
+  error?: StripeError | undefined
 }
 
 /** The part of Stripe.js that this adapter uses. The object that `loadStripe()` returns fits. */
@@ -22,7 +22,7 @@ export interface StripeActions {
 export interface StripeCardOptions {
   stripe: StripeActions
   /** Creates the payment method from your card form, for example with `stripe.createPaymentMethod()`. */
-  createPaymentMethod(customer: Customer, cart: Cart): Promise<{ paymentMethod?: { id: string }; error?: StripeError }>
+  createPaymentMethod(customer: Customer, cart: Cart): Promise<{ paymentMethod?: { id: string } | undefined; error?: StripeError | undefined }>
 }
 
 const PAYMENT_METHOD = /^pm_\w+$/

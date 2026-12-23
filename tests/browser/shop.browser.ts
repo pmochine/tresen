@@ -1,0 +1,77 @@
+import { expect, test } from '@playwright/test'
+import { control, pay, result, session, SHOP, toPayment } from './shop.ts'
+
+test('orders with a bank transfer and still knows the order after a reload', async ({ page }) => {
+  const problems: string[] = []
+  page.on('console', (message) => { if (/hydration/i.test(message.text())) problems.push(message.text()) })
+  await toPayment(page)
+  await page.getByLabel('Bank transfer').check()
+  await pay(page)
+  await expect(result(page)).toHaveAttribute('data-state', 'awaiting-transfer')
+  await page.reload()
+  await expect(result(page)).toHaveAttribute('data-state', 'awaiting-transfer')
+  expect(await session(page)).toBeNull()
+  expect(problems).toEqual([])
+})
+
+test('two tabs show the same cart and do not refresh each other forever', async ({ page, context }) => {
+  await page.goto('/')
+  const other = await context.newPage()
+  await other.goto('/')
+  await page.getByRole('button', { name: 'Add Tea' }).click()
+  await expect(other.getByTestId('quantity')).toHaveText('1')
+  await other.getByRole('button', { name: 'One Tea more' }).click()
+  await expect(page.getByTestId('quantity')).toHaveText('2')
+  let requests = 0
+  for (const tab of [page, other]) tab.on('request', (request) => { if (request.url().includes('/cart')) requests += 1 })
+  await page.waitForTimeout(3_000)
+  expect(requests).toBeLessThanOrEqual(1)
+})
+
+test('locks the cart in every tab after a lost reply and finds the order without a second one', async ({ page, context }) => {
+  await toPayment(page)
+  const other = await context.newPage()
+  await other.goto('/')
+  await page.getByLabel('Bank transfer').check()
+  const before = (await control()).orders.length
+  // The order arrives, but the shop gets no reply and cannot ask what became of it.
+  await page.route('**/wc/store/v1/checkout', async (route) => {
+    if (route.request().method() === 'POST') await route.fetch()
+    await route.abort()
+  })
+  await page.route('**/tresen/v1/attempt', (route) => route.abort())
+  await pay(page)
+  await expect(page.getByTestId('unfinished')).toBeVisible({ timeout: 30_000 })
+  await expect(other.getByText('A payment is still open')).toBeVisible()
+  await expect(other.getByRole('button', { name: 'Add Tea' })).toBeDisabled()
+  await page.unrouteAll()
+  await page.reload()
+  await expect(result(page)).toHaveAttribute('data-state', 'awaiting-transfer')
+  expect((await control()).orders).toHaveLength(before + 1)
+  await expect(other.getByText('The cart is empty.')).toBeVisible()
+})
+
+test('asks again if the total rose', async ({ page }) => {
+  await toPayment(page)
+  await page.getByLabel('Bank transfer').check()
+  const tea = (await (await fetch(`${SHOP}/wp-json/wc/store/v1/products?search=Tea`)).json() as { id: number; name: string }[]).find(({ name }) => name === 'Tea')
+  const before = (await control({ price: { id: tea?.id, value: '14.90' } })).orders.length
+  await pay(page)
+  await expect(page.getByTestId('problem')).toContainText('The total changed')
+  expect((await control({ price: { id: tea?.id, value: '11.90' } })).orders).toHaveLength(before)
+})
+
+test('takes the order from the return link and removes the key from the address', async ({ page }) => {
+  await page.goto('/checkout/complete#tresen_order=999999&tresen_key=wc_order_wrong')
+  await expect(page.getByRole('alert')).toBeVisible()
+  expect(page.url()).not.toContain('tresen_key')
+})
+
+test('the server sends no session and no secret', async ({ page, request }) => {
+  await toPayment(page)
+  const token = (JSON.parse(await session(page) ?? '{}') as { token: string }).token
+  expect(token).toBeTruthy()
+  const html = await (await request.get('/checkout')).text()
+  expect(html).not.toContain(token)
+  expect(html).not.toMatch(/sk_test_|rk_test_|tresen:session/)
+})

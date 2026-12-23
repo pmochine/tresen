@@ -243,7 +243,7 @@ Core creates all revisions locally with `randomId()`. The Store API supplies non
 - When creating a session, generate `Session.cartRevision`. Expose it as `Cart.revision` across reloads. Before each item mutation, rotate it even if delivery later becomes uncertain. Also rotate it on observed external item changes.
 - When reserving an attempt, copy the reviewed cart revision into `attempt.revision`. Keep it fixed until that attempt ends.
 
-Nuxt supplies `useTresenCart()`, `useTresenCheckout()` and `useTresenOrder()` per application. Keep credentials outside SSR payloads. Share transactional session storage across tabs. On content-free change signals, focus and visibility changes, reread shared state.
+Nuxt supplies `useTresenCart()`, `useTresenCheckout()`, `useTresenOrder()` and `useTresenCard()` per application. Keep credentials outside SSR payloads. Share transactional session storage across tabs. When another tab changes the session or the page becomes visible, reread shared state. Ignore a change of the token alone, because every read renews it. Otherwise two tabs refresh each other forever.
 
 ## 3. Checkout state machine
 
@@ -321,7 +321,8 @@ CORS never replaces authentication. Keep credentials and request bodies out of l
 - **Vitest** covers lazy bootstrap, caching, response validation, untrusted messages, money precision, revision rotation, token ordering, queue recovery, stale quantities and cart summaries. Test version gating, both total directions, simultaneous tabs, blocked storage, duplicate clicks, late responses, recovery branches, marker-only returns, payment-state mapping, order-received URLs, malicious redirects and SDK lifecycle.
 - **PHPUnit** covers configuration, CORS, callback precedence, version reporting, authorization, uniform errors, totals and filter extensions.
 - **Container contracts** pin WordPress, database and WooCommerce images. Run the MU plugins on 11.3.1 and 11.4.1 with synthetic runtime data. Exercise guest sessions, shipping, coupons, bank transfer, verification, locks and session conflicts. Assert server rejection of increases. Drop the POST response and call `recover()` without replay. Check reusable orders and empty carts. Fail CI on unavailable probes or drift in payloads, arguments, nested schemas, enums or gateways.
-- **Stripe** runs with the real gateway plugin. In CI, `stripe-fake.php` answers instead of Stripe, so the tests need no account. With test keys, `pnpm test:stripe` runs the same tests against the Stripe sandbox. The success of a real 3D Secure dialog needs a browser, so it waits for the example shop of stage 7.
+- **Stripe** runs with the real gateway plugin. In CI, `stripe-fake.php` answers instead of Stripe, so the tests need no account. With test keys, `pnpm test:stripe` runs the same tests against the Stripe sandbox.
+- **Browser** tests run the example shop in Chromium. `pnpm test:nuxt` covers bank transfer, two tabs, a lost reply, a changed total and the return link. `pnpm test:nuxt:stripe` also pays in the Stripe sandbox and covers a declined card and the 3D Secure dialog with approval, failure, cancellation and a reload.
 
 ## 7. Build sequence
 
@@ -335,7 +336,7 @@ Each stage adds a required CI check. Keep earlier checks running. Package paths 
 | 4. WordPress | `wp/tresen.php`, `wp/tresen/{config,cors,returns,status}.php`, `wp/tests/` | PHPUnit setup, version probe, protected totals and safe returns | `pnpm test:php` |
 | 5. Checkout | `core/src/checkout/`, `core/src/payments/bacs.ts`, `tests/contract/` | Version gate, client checks in both directions, server rejection of increases, verified transfer and lost-response recovery | `pnpm test:contract` |
 | 6. Stripe | `core/src/payments/stripe.ts`, `wp/tresen/{attempts,stripe}.php`, `tests/contract/stripe*` | Payment, decline with retry, lost response, 3D Secure and its interruption | `pnpm test:contract`, `pnpm test:stripe` |
-| 7. Nuxt | `nuxt/src/`, `examples/nuxt/`, integration docs | SSR isolation, cross-tab recovery, SDK lifecycle and safe old returns | `pnpm test:nuxt` |
+| 7. Nuxt | `nuxt/src/`, `examples/nuxt/`, integration docs | SSR isolation, cross-tab recovery, SDK lifecycle and safe old returns | `pnpm test:nuxt`, `pnpm test:nuxt:stripe` |
 
 ## 8. Compatibility and migration
 

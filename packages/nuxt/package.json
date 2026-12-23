@@ -1,0 +1,42 @@
+{
+  "name": "@tresen/nuxt",
+  "version": "0.0.0",
+  "description": "Nuxt module for Tresen, a headless checkout for WooCommerce",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pmochine/tresen.git",
+    "directory": "packages/nuxt"
+  },
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/module.d.ts",
+      "default": "./dist/module.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "pnpm build"
+  },
+  "dependencies": {
+    "@nuxt/kit": "^4.7.1",
+    "@stripe/stripe-js": "^10.5.0",
+    "@tresen/core": "workspace:*"
+  },
+  "peerDependencies": {
+    "nuxt": "^4.7.0",
+    "vue": "^3.5.0"
+  },
+  "devDependencies": {
+    "nuxt": "^4.7.1",
+    "vue": "^3.5.40"
+  }
+}

@@ -1,0 +1,101 @@
+<script setup lang="ts">
+import type { Outcome, Result } from '@tresen/core'
+import { bankTransfer } from '@tresen/core/bacs'
+
+const { cart, pending, error: cartError, customer: sendCustomer, shipping } = useTresenCart()
+const { state, open, outcome, error, submit, recover, cancel } = useTresenCheckout()
+const card = useTemplateRef('card')
+const method = ref<'stripe' | 'bacs'>('stripe')
+const addressSaved = ref(false)
+const form = reactive({ email: '', firstName: 'Test', lastName: 'Customer', address1: 'Street 1', postcode: '10115', city: 'Berlin' })
+
+const RUNNING = { preparing: 'We check your cart.', submitting: 'We send your order.', challenging: 'Your bank asks for your approval.', verifying: 'We check your payment.' }
+const progress = computed(() => state.value in RUNNING ? RUNNING[state.value as keyof typeof RUNNING] : '')
+const unfinished = computed(() => open.value && !progress.value)
+const problem = computed(() => {
+  if (error.value) return explain(error.value)
+  if (outcome.value?.state === 'failed') return `Your payment failed. ${outcome.value.serverMessage ?? ''} You can try again.`
+  if (outcome.value?.state === 'cancelled') return 'The payment was cancelled. You can try again.'
+  if (outcome.value?.state === 'check-email') return 'We cannot find your order. Look at your email before you order again.'
+  return ''
+})
+
+function customer() {
+  const { email, ...name } = form
+  const address = { ...name, country: 'DE' }
+  return { billing: { ...address, email }, shipping: address }
+}
+
+async function saveAddress() {
+  addressSaved.value = (await sendCustomer(customer())).ok
+}
+
+const PLACED = new Set(['paid', 'awaiting-transfer', 'on-hold', 'refunded'])
+async function settle(result: Result<Outcome | null>) {
+  if (result.ok && result.value && PLACED.has(result.value.state)) await navigateTo('/checkout/complete')
+}
+
+async function order() {
+  const payment = method.value === 'bacs' ? bankTransfer() : card.value?.payment()
+  if (!cart.value || !payment) return
+  // This is the cart that the customer sees at this moment.
+  await settle(await submit({ customer: customer(), payment, reviewed: cart.value }))
+}
+
+onMounted(async () => {
+  // Only for tests: the gateway refuses a second payment for the same email address and cart.
+  // A real shop must keep this protection, so never invent an address there.
+  form.email = `customer-${crypto.randomUUID().slice(0, 8)}@example.com`
+  // Continues a payment that a reload interrupted.
+  await settle(await recover())
+})
+</script>
+
+<template>
+  <h1>Checkout</h1>
+  <p v-if="problem" class="error" role="alert" data-test="problem">{{ problem }}</p>
+  <p v-if="progress" class="notice" role="status" data-test="progress">{{ progress }}</p>
+
+  <section v-if="unfinished" class="notice" data-test="unfinished">
+    <h2>Your payment is not finished</h2>
+    <p>The cart stays locked until it is clear what happened to your payment. So you never pay twice.</p>
+    <button @click="async () => settle(await recover())">Check again</button>
+    <button @click="async () => settle(await cancel())">Cancel the payment</button>
+  </section>
+
+  <p v-else-if="!cart?.items.length && !progress">The cart is empty. <NuxtLink to="/">Go to the products</NuxtLink></p>
+
+  <form v-show="cart?.items.length && !unfinished" :inert="progress !== ''" @submit.prevent="addressSaved ? order() : saveAddress()">
+    <fieldset @input="addressSaved = false">
+      <legend>1. Address</legend>
+      <label>Email <input v-model="form.email" type="email" required autocomplete="email"></label>
+      <label>First name <input v-model="form.firstName" required autocomplete="given-name"></label>
+      <label>Last name <input v-model="form.lastName" required autocomplete="family-name"></label>
+      <label>Street <input v-model="form.address1" required autocomplete="address-line1"></label>
+      <label>Postcode <input v-model="form.postcode" required autocomplete="postal-code"></label>
+      <label>City <input v-model="form.city" required autocomplete="address-level2"></label>
+      <p v-if="cartError" class="error" role="alert">{{ explain(cartError) }}</p>
+      <button v-if="!addressSaved" :disabled="pending">Continue</button>
+    </fieldset>
+
+    <template v-if="addressSaved && cart">
+      <fieldset v-if="cart.needsShipping">
+        <legend>2. Shipping</legend>
+        <label v-for="rate in cart.rates" :key="rate.id" class="choice">
+          <input type="radio" name="rate" :checked="rate.selected" :disabled="pending" @change="shipping(rate.packageId, rate.id)">
+          {{ rate.name }} ({{ formatGross(rate.cost) }})
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>3. Payment</legend>
+        <label class="choice"><input v-model="method" type="radio" value="stripe"> Card</label>
+        <label class="choice"><input v-model="method" type="radio" value="bacs"> Bank transfer</label>
+        <CardField v-if="method === 'stripe'" ref="card" />
+      </fieldset>
+
+      <p class="total">Total <strong data-test="total">{{ formatMoney(cart.total) }}</strong></p>
+      <button class="pay" :disabled="pending || (method === 'stripe' && card?.status !== 'ready')">Order and pay</button>
+    </template>
+  </form>
+</template>

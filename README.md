@@ -1,0 +1,21 @@
+# Tresen
+
+**Tresen** (TRAY-zen), German, noun: the counter where you order, chat, and pay.
+
+Headless checkout for WooCommerce, built on the official Store API. You build the shop. Tresen handles the counter.
+
+> Status: planning. Nothing is published yet.
+
+## Planned packages
+
+| Package | Purpose |
+|---|---|
+| `@tresen/core` | Framework-independent TypeScript core: cart, checkout, payments |
+| `@tresen/nuxt` | Nuxt module |
+| `@tresen/wp` | WordPress must-use plugins for the backend |
+
+Tresen is an independent project. It is not affiliated with or endorsed by Automattic or WooCommerce.
+
+## License
+
+MIT

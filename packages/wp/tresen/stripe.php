@@ -10,8 +10,6 @@ use WC_Order;
 use WC_Stripe;
 use WC_Stripe_API;
 use WC_Stripe_Order_Helper;
-use WP_REST_Request;
-use WP_REST_Response;
 
 const INTENT_MARK = 'tresen_order';
 /** The clocks of Stripe and of this server can differ, in seconds. */
@@ -22,29 +20,16 @@ const INTENT_PAGES = 10;
 /**
  * The Stripe gateway finishes a card payment with 3D Secure in a request that needs a
  * WordPress cookie. A shop on another domain has none, so the order waits at least two
- * minutes for a delayed webhook. These routes ask Stripe directly instead.
+ * minutes for a delayed webhook. These functions ask Stripe directly instead.
  */
 function register_stripe(): void
 {
     // Finds the payments of an order at Stripe, even if the gateway could not save them.
     add_filter('wc_stripe_intent_metadata', static fn(array $metadata, WC_Order $order): array => [...$metadata, INTENT_MARK => intent_mark($order)], 10, 2);
-    // WooCommerce cancels unpaid orders after a while. The gateway refunds only a payment that it knows.
-    add_filter('woocommerce_cancel_unpaid_order', static function (mixed $cancel, WC_Order $order): bool {
-        return $cancel && confirm_payment($order) && (wc_get_order($order->get_id()) ?: $order)->has_status('pending');
-    }, PHP_INT_MAX, 2);
-    add_action('rest_api_init', static function (): void {
-        foreach (['confirm' => confirm_payment(...), 'cancel' => cancel_payment(...)] as $name => $action) {
-            register_rest_route('tresen/v1', "/order/{$name}", [
-                'methods' => 'POST',
-                'callback' => static fn(WP_REST_Request $request): WP_REST_Response => order_response($request, $action),
-                'permission_callback' => '__return_true',
-            ]);
-        }
-    });
 }
 
 /** Marks the order as paid if Stripe has the money. Otherwise it changes nothing. */
-function confirm_payment(WC_Order $order): bool
+function confirm_stripe(WC_Order $order): bool
 {
     return with_payment_lock($order, static function (WC_Order $order, ?object $intent): void {
         if ($intent !== null) {
@@ -58,7 +43,7 @@ function confirm_payment(WC_Order $order): bool
  * Ends an unfinished payment, so the customer can start again. The order changes only
  * after Stripe confirms that nobody can complete a payment for it anymore.
  */
-function cancel_payment(WC_Order $order): bool
+function cancel_stripe(WC_Order $order): bool
 {
     return with_payment_lock($order, static function (WC_Order $order, ?object $intent): void {
         if ($intent !== null && settle_intent($order, $intent)) {

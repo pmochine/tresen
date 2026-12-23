@@ -9,6 +9,7 @@ CLI_IMAGE='wordpress:cli-3.0.1-php8.5@sha256:dad6b68666e92fc17b28ea4ac87f5385f60
 NAME="${NAME:-tresen-contract}"
 CONTENT=/var/www/html/wp-content
 STRIPE_VERSION=11.3.0
+PAYPAL_VERSION=4.2.3
 
 # Without keys, the tests use a small copy of the Stripe API. Live keys can charge real cards.
 export STRIPE_TEST_SECRET_KEY="${STRIPE_TEST_SECRET_KEY:-}" STRIPE_TEST_PUBLISHABLE_KEY="${STRIPE_TEST_PUBLISHABLE_KEY:-}"
@@ -32,6 +33,10 @@ options=(
   --volume "$HERE/php.ini:/usr/local/etc/php/conf.d/zz-contract.ini:ro"
   --env STRIPE_TEST_SECRET_KEY
   --env STRIPE_TEST_PUBLISHABLE_KEY
+  --env PAYPAL_SANDBOX_CLIENT_ID
+  --env PAYPAL_SANDBOX_SECRET
+  --env PAYPAL_SANDBOX_MERCHANT_ID
+  --env PAYPAL_SANDBOX_MERCHANT_EMAIL
   --env WORDPRESS_DB_HOST="$NAME-db"
   --env WORDPRESS_DB_NAME=wordpress
   --env WORDPRESS_DB_USER=wordpress
@@ -81,6 +86,10 @@ start_shop() {
   wp plugin list >/dev/null
   wp plugin install woocommerce-gateway-stripe --version="$STRIPE_VERSION" --activate
   wp plugin is-active woocommerce-gateway-stripe
+  # There is no copy of the PayPal API, so the plugin runs only with the keys of a sandbox app.
+  if [ -n "${PAYPAL_SANDBOX_CLIENT_ID:-}" ]; then
+    wp plugin install woocommerce-paypal-payments --version="$PAYPAL_VERSION" --activate
+  fi
   wp rewrite structure '/%postname%/'
   fixture="$(wp eval-file /fixtures/setup.php | sed -n 's/^FIXTURE //p')"
 }

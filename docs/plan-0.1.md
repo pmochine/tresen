@@ -304,28 +304,27 @@ For Stripe cards (`stripe`), inject a narrow Stripe.js interface. Nuxt owns load
 
 Apple Pay and Google Pay use the same gateway. The customer enters the address and the shipping method first, so the wallet only approves the final total. The approval names the revision and the total that the wallet showed, and the checkout refuses any other cart. If WooCommerce and Stripe count a currency in different units, the shop offers no wallet. Collecting the address in the wallet comes later. Tests with a real wallet need trusted HTTPS, and Apple Pay also needs a public, registered domain.
 
-PayPal is stage 8. The gateway 4.2.3 creates the PayPal order inside the checkout request and answers with a link to PayPal. When the customer returns to WordPress, or when a webhook of PayPal arrives, the gateway captures the money. That gives these rules, which the PayPal sandbox must confirm:
+PayPal is stage 8. The gateway "WooCommerce PayPal Payments" 4.2.3 creates the PayPal order inside the checkout request and answers with a link to PayPal. When the customer returns to WordPress, or when a webhook of PayPal arrives, the gateway captures the money. The core reports the state `redirect` with this link, and the cart stays locked. The adapter accepts only the approval page on the exact host of PayPal.
 
-- The gateway saves the ID of the PayPal order only after the return, so the plugin saves it at the creation.
-- PayPal cannot end an order that nobody approved. So `cancel()` closes the order in WooCommerce, and the plugin must refuse every later capture of a closed order, from the return page and from a webhook.
-- If the capture times out, the gateway marks the order as `failed` although PayPal can have the money. So `confirm()` asks PayPal before the client reports `failed`.
-- The plugin stores that ID in its own field. With the ID in the field of the gateway, a webhook or the next checkout request can capture an old PayPal order.
-- The next checkout request for the same order must not capture an older approval, because the gateway first changes the PayPal order to the new amount and then captures it without a new approval.
-- The gateway has two locks, one for the order in WooCommerce and one for the PayPal order. `cancel()` and `confirm()` respect both. If a lock is busy, the return page still reports success, so the client must ask for the status.
-- The filter `woocommerce_paypal_payments_before_order_process` can refuse a capture from the return page, a webhook and the next checkout request. The return page captures an order with the status `CREATED` directly, without the filter and the locks, so that path needs its own guard.
-- Tresen supports only the intent `CAPTURE`. With `AUTHORIZE`, a later change of the order status moves the money.
-- The Ajax endpoints of the PayPal buttons have their own captures. Read them before the build.
+PayPal cannot end an order that nobody approved, so `paypal.php` gives every PayPal order a ticket in the options table:
 
-For PayPal Payments (`ppcp-gateway`), bind the advertised ID. Obtain fresh reCAPTCHA tokens per attempt and support explicit v2 challenges. Report missing approval redirects. After confirmed cancellation, restore the matching cart without overwriting newer items.
+- The gateway can capture the money only while the ticket is open. The check sits in front of the HTTP request, so it covers the return page, webhooks, the next checkout request and every other code of the gateway.
+- One request can take the ticket, so a capture and a cancellation exclude each other.
+- `cancel()`, a cancellation by the merchant, a failed order and a new checkout request for the same order close the ticket.
+- If the answer of PayPal to a capture gets lost, the plugin waits 60 seconds and then asks PayPal. Until then it returns `503`.
+- Tresen always sets the intent `CAPTURE`, because with `AUTHORIZE` a later change of the order status moves the money.
+- If the customer cancels at PayPal, or if the return fails, they arrive at the return URL of the shop.
+
+The reCAPTCHA of the gateway needs a new token for every order. The adapter takes a function for that. There is no copy of the PayPal API, so the contract tests need the keys of a sandbox app, and CI skips them. A payment that a customer approves needs a login at PayPal, so a person must test it.
 
 ## 5. WordPress integration
 
 Load one MU plugin, `tresen.php`. At initialization, it validates the origins and the return URL from two constants. If a constant is missing or invalid, it turns off the affected capability and shows an actionable diagnostic.
 
 - `cors.php` adds the exact origins to the list of WordPress. WooCommerce answers preflights, sets `Vary: Origin` and exposes `Cart-Token` itself, so Tresen does not repeat that. Without a valid cart token, WooCommerce accepts only listed origins.
-- `returns.php` marks orders whose request comes from a listed origin, because the checkout block on WordPress also uses the Store API. It routes order-received returns of marked orders to the configured frontend with the reference in the URL fragment. Preserve gateway callbacks and original URLs for missing orders. Defer classic filters and cancellation markers until PayPal.
+- `returns.php` marks orders whose request comes from a listed origin, because the checkout block on WordPress also uses the Store API. It routes order-received returns of marked orders to the configured frontend with the reference in the URL fragment. Preserve gateway callbacks and original URLs for missing orders.
 - `attempts.php` registers every checkout request in the options table and answers `POST /tresen/v1/attempt`. The daily session cleanup of WooCommerce deletes entries after 30 days, and entries without an order after one day. Everybody can create such entries, so a shop with much traffic limits the rate of this route and of the checkout route in its web server.
-- `stripe.php` adds `POST /tresen/v1/order/confirm` and `/cancel`. Without them, an order waits at least two minutes after 3D Secure, because the gateway delays its webhook. Both routes need the order key, hold the payment lock of the gateway and trust only the answer of Stripe. If Stripe gives no clear answer, both return `503`, so the client does not trust the status of the order. Before the client reports `failed`, it asks `/confirm`.
+- `stripe.php` adds `POST /tresen/v1/order/confirm` and `/cancel`. Without them, an order waits at least two minutes after 3D Secure, because the gateway delays its webhook. Both routes need the order key, hold the payment lock of the gateway and trust only the answer of Stripe. If Stripe gives no clear answer, both return `503`, so the client does not trust the status of the order. Before the client reports `failed`, it asks `/confirm`. The routes are in `payments.php`, and each gateway has its own functions.
 - `status.php` exposes the installed WooCommerce version separately from protected order lookup. Accept credentials in the request body. Compare keys with `hash_equals`. For unknown orders and incorrect credentials, return identical `404` responses. Set `Cache-Control: no-store`. Return status, gateway, payment requirement, conflicting evidence and the total in the money format of the Store API. A shop PHP filter may add fields such as line items. Exclude personal data.
 
 CORS never replaces authentication. Keep credentials and request bodies out of logs.
@@ -351,6 +350,7 @@ Each stage adds a required CI check. Keep earlier checks running. Package paths 
 | 5. Checkout | `core/src/checkout/`, `core/src/payments/bacs.ts`, `tests/contract/` | Version gate, client checks in both directions, server rejection of increases, verified transfer and lost-response recovery | `pnpm test:contract` |
 | 6. Stripe | `core/src/payments/stripe.ts`, `wp/tresen/{attempts,stripe}.php`, `tests/contract/stripe*` | Payment, decline with retry, lost response, 3D Secure and its interruption | `pnpm test:contract`, `pnpm test:stripe` |
 | 7. Nuxt | `nuxt/src/`, `examples/nuxt/`, integration docs | SSR isolation, cross-tab recovery, SDK lifecycle and safe old returns | `pnpm test:nuxt`, `pnpm test:nuxt:stripe` |
+| 8. PayPal | `core/src/payments/paypal.ts`, `wp/tresen/{paypal,payments}.php`, `tests/contract/paypal*` | Redirect, cancellation, refused late captures and lost answers | `pnpm test:paypal` |
 
 ## 8. Compatibility and migration
 

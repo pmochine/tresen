@@ -7,6 +7,7 @@ NAME=tresen-example
 # The build must not see the keys.
 pnpm --dir ../.. build
 . ../../tests/contract/keys.sh
+. ../../tests/contract/paypal-keys.sh
 . ../../tests/contract/shop.sh
 
 trap clean EXIT
@@ -21,4 +22,4 @@ if [ "${1:-}" = https ]; then
 fi
 echo "Open $address"
 # The page needs only the publishable key.
-env -u STRIPE_TEST_SECRET_KEY NUXT_PUBLIC_TRESEN_STRIPE_KEY="$STRIPE_TEST_PUBLISHABLE_KEY" pnpm dev ${options[@]+"${options[@]}"}
+env -u STRIPE_TEST_SECRET_KEY -u PAYPAL_SANDBOX_SECRET NUXT_PUBLIC_TRESEN_STRIPE_KEY="$STRIPE_TEST_PUBLISHABLE_KEY" pnpm dev ${options[@]+"${options[@]}"}

@@ -47,6 +47,19 @@ If the cart changes while the wallet is open, the checkout refuses the order and
 
 Stripe shows the buttons only on HTTPS. Turn on both wallets in the payment settings of your Stripe account, and register your domain there for Apple Pay. If the browser does not trust the certificate, Google Pay also hides its button.
 
+## PayPal
+
+The customer pays on the website of PayPal. After `submit()`, open the address of the outcome:
+
+```ts
+import { payPal } from '@tresen/core/paypal'
+
+const result = await submit({ customer, payment: payPal(), reviewed: cart.value })
+if (result.ok && result.value.state === 'redirect') location.assign(result.value.url)
+```
+
+PayPal sends the customer to WordPress, and WordPress sends them to your confirmation page. If the customer stops the payment, they also arrive there, and the outcome is `pending`. Then offer `recover()` and `cancel()`, because the cart stays locked. For a PayPal sandbox account, use `payPal({ sandbox: true })`.
+
 ## Confirmation page
 
 WordPress sends customers to `TRESEN_RETURN_URL` with the order reference in the fragment of the address. The module removes the reference before the router reads the address. Scripts in the head of the page run earlier and can see it. So load analytics with a Nuxt plugin and not in the head. It keeps the reference in the session storage of the tab, so `load()` also works after a reload.

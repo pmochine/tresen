@@ -25,6 +25,10 @@
     "./stripe": {
       "types": "./dist/payments/stripe.d.ts",
       "default": "./dist/payments/stripe.js"
+    },
+    "./paypal": {
+      "types": "./dist/payments/paypal.d.ts",
+      "default": "./dist/payments/paypal.js"
     }
   },
   "publishConfig": {

@@ -28,4 +28,6 @@ The checkout lists the test cards. Use any date in the future and any three digi
 
 To see Google Pay, run `pnpm example:https`. Then open https://localhost:3000. If your browser does not trust the certificate of the development server, the button does not appear. Google Pay must also be on in the payment settings of your Stripe test account. Apple Pay needs a public domain that you registered at Stripe, so it does not appear here.
 
+To see PayPal, create a sandbox app at PayPal and put its values into `tests/contract/.env.paypal`. The names are in `.env.example`. Pay with a personal sandbox account of PayPal.
+
 Never enter a real card.

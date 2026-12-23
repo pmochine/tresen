@@ -5,6 +5,7 @@ declare(strict_types=1);
 // Small stand-ins for WordPress and WooCommerce. The contract tests use the real ones.
 
 require_once __DIR__ . '/stripe-fakes.php';
+require_once __DIR__ . '/paypal-fakes.php';
 
 define('ABSPATH', __DIR__);
 
@@ -43,21 +44,26 @@ class WC_Order
         private array $meta = [],
         private string $gateway = 'bacs',
     ) {
+        // With only an ID, WooCommerce reads the saved order.
+        $this->saved = func_num_args() === 1 ? Fake::$orders[$id] ?? null : null;
     }
+
+    private ?WC_Order $saved;
 
     public function get_id(): int { return $this->id; }
     public function get_order_key(): string { return $this->key; }
-    public function get_status(): string { return $this->status; }
+    public function get_status(): string { return $this->saved?->get_status() ?? $this->status; }
     public function get_total(): string { return $this->total; }
-    public function get_meta(string $name): mixed { return $this->meta[$name] ?? ''; }
+    public function get_meta(string $name): mixed { return $this->saved ? $this->saved->get_meta($name) : $this->meta[$name] ?? ''; }
     public function update_meta_data(string $name, mixed $value): void { $this->meta[$name] = $value; }
     public function delete_meta_data(string $name): void { unset($this->meta[$name]); }
     public function get_date_paid(): ?object { return $this->date_paid; }
     public function get_date_created(): DateTimeImmutable { return new DateTimeImmutable('@1000000'); }
     public function get_currency(): string { return 'EUR'; }
     public function get_payment_method(): string { return $this->gateway; }
-    public function has_status(string|array $status): bool { return in_array($this->status, (array) $status, true); }
-    public function update_status(string $status, string $note = ''): void { $this->status = $status; }
+    public function has_status(string|array $status): bool { return in_array($this->get_status(), (array) $status, true); }
+    public function update_status(string $status, string $note = ''): void { $this->saved ? $this->saved->update_status($status) : $this->status = $status; }
+    public function save(): void {}
     public function needs_payment(): bool { return $this->status === 'pending'; }
 }
 
@@ -104,6 +110,10 @@ final class WP_REST_Response
 }
 
 function add_filter(string $hook, callable $callback, int $priority = 10, int $arguments = 1): void { Fake::$hooks[$hook][] = [$callback, $priority]; }
+function remove_action(string $hook, callable $callback, int $priority = 10): void
+{
+    Fake::$hooks[$hook] = array_values(array_filter(Fake::$hooks[$hook] ?? [], static fn(array $entry): bool => $entry[0] !== $callback));
+}
 function add_action(string $hook, callable $callback, int $priority = 10, int $arguments = 1): void { add_filter($hook, $callback, $priority); }
 
 function apply_filters(string $hook, mixed $value, mixed ...$arguments): mixed
@@ -133,8 +143,9 @@ function esc_html(string $text): string { return htmlspecialchars($text, ENT_QUO
 function is_order_received_page(): bool { return Fake::$received_page; }
 function get_query_var(string $name): mixed { return $name === 'order-received' ? Fake::$order_received : ''; }
 function wc_get_order(int $id): object|false { return Fake::$orders[$id] ?? false; }
+function clean_post_cache(int $id): void {}
 function wc_get_price_decimals(): int { return Fake::$decimals; }
 
-foreach (['config', 'cors', 'returns', 'status', 'attempts', 'stripe'] as $file) {
+foreach (['config', 'cors', 'returns', 'status', 'attempts', 'stripe', 'paypal', 'payments'] as $file) {
     require_once dirname(__DIR__) . "/tresen/{$file}.php";
 }

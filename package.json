@@ -22,7 +22,8 @@
     "example": "bash examples/nuxt/start.sh",
     "test:nuxt": "bash tests/browser/run.sh",
     "test:nuxt:stripe": "bash tests/browser/run.sh stripe",
-    "example:https": "bash examples/nuxt/start.sh https"
+    "example:https": "bash examples/nuxt/start.sh https",
+    "test:paypal": "bash tests/contract/paypal.sh"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",

@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import type { CheckoutInput, Outcome, Result } from '@tresen/core'
 import { bankTransfer } from '@tresen/core/bacs'
+import { payPal } from '@tresen/core/paypal'
 
 const { cart, pending, error: cartError, customer: sendCustomer, shipping } = useTresenCart()
 const { state, open, outcome, error, submit, recover, cancel } = useTresenCheckout()
 const card = useTemplateRef('card')
-const method = ref<'stripe' | 'bacs'>('stripe')
+const method = ref<'stripe' | 'paypal' | 'bacs'>('stripe')
 const addressSaved = ref(false)
 const form = reactive({ email: '', firstName: 'Test', lastName: 'Customer', address1: 'Street 1', postcode: '10115', city: 'Berlin' })
 
@@ -32,7 +33,8 @@ async function saveAddress() {
 
 const PLACED = new Set(['paid', 'awaiting-transfer', 'on-hold', 'refunded'])
 async function settle(result: Result<Outcome | null>) {
-  if (result.ok && result.value && PLACED.has(result.value.state)) await navigateTo('/checkout/complete')
+  if (result.ok && result.value?.state === 'redirect') location.assign(result.value.url)
+  else if (result.ok && result.value && PLACED.has(result.value.state)) await navigateTo('/checkout/complete')
 }
 
 async function payWithWallet(approval: Pick<CheckoutInput, 'payment' | 'reviewed'>) {
@@ -42,7 +44,7 @@ async function payWithWallet(approval: Pick<CheckoutInput, 'payment' | 'reviewed
 }
 
 async function order() {
-  const payment = method.value === 'bacs' ? bankTransfer() : card.value?.payment()
+  const payment = method.value === 'bacs' ? bankTransfer() : method.value === 'paypal' ? payPal({ sandbox: true }) : card.value?.payment()
   if (!cart.value || !payment) return
   // This is the cart that the customer sees at this moment.
   await settle(await submit({ customer: customer(), payment, reviewed: cart.value }))
@@ -97,6 +99,7 @@ onMounted(async () => {
         <legend>3. Payment</legend>
         <WalletButtons :approve="payWithWallet" />
         <label class="choice"><input v-model="method" type="radio" value="stripe"> Card</label>
+        <label v-if="cart.gateways.includes('ppcp-gateway')" class="choice"><input v-model="method" type="radio" value="paypal"> PayPal</label>
         <label class="choice"><input v-model="method" type="radio" value="bacs"> Bank transfer</label>
         <CardField v-if="method === 'stripe'" ref="card" />
       </fieldset>

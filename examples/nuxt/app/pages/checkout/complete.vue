@@ -8,6 +8,7 @@ const TITLES: Record<string, string> = {
   'awaiting-transfer': 'Thank you, we wait for your bank transfer.',
   'on-hold': 'Thank you, we check your payment.',
   pending: 'Your payment is not finished.',
+  redirect: 'Your payment is not finished.',
   unknown: 'We do not know the result of your payment yet.',
   failed: 'Your payment failed.',
   cancelled: 'Your order was cancelled.',

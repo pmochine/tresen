@@ -27,6 +27,8 @@ require_once __DIR__ . '/tresen/returns.php';
 require_once __DIR__ . '/tresen/status.php';
 require_once __DIR__ . '/tresen/attempts.php';
 require_once __DIR__ . '/tresen/stripe.php';
+require_once __DIR__ . '/tresen/paypal.php';
+require_once __DIR__ . '/tresen/payments.php';
 
 (static function (): void {
     $config = Tresen\read_config();
@@ -36,4 +38,6 @@ require_once __DIR__ . '/tresen/stripe.php';
     Tresen\register_status();
     Tresen\register_attempts();
     Tresen\register_stripe();
+    Tresen\register_paypal($config['return_url']);
+    Tresen\register_payments();
 })();

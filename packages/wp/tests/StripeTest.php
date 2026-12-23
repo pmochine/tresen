@@ -10,6 +10,7 @@ use PHPUnit\Framework\TestCase;
 use function Tresen\attach_order;
 use function Tresen\claim_attempt;
 use function Tresen\finish_attempt;
+use function Tresen\register_payments;
 use function Tresen\register_stripe;
 use function Tresen\watch_stripe;
 
@@ -33,6 +34,7 @@ final class StripeTest extends TestCase
         Fake::$orders[7] = new WC_Order(status: 'pending', gateway: 'stripe');
         $this->listed();
         register_stripe();
+        register_payments();
         do_action('rest_api_init');
     }
 

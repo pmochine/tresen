@@ -24,6 +24,15 @@ update_option('woocommerce_stripe_settings', [
     'test_secret_key' => $secret === '' ? 'sk_test_fake' : $secret,
     'upe_checkout_experience_accepted_payments' => ['card'], 'pmc_enabled' => 'no',
 ]);
+if (getenv('PAYPAL_SANDBOX_CLIENT_ID')) {
+    update_option('woocommerce-ppcp-data-common', [
+        'use_sandbox' => true, 'use_manual_connection' => true, 'sandbox_merchant' => true, 'merchant_country' => 'DE', 'seller_type' => 'business',
+        'merchant_id' => getenv('PAYPAL_SANDBOX_MERCHANT_ID'), 'merchant_email' => getenv('PAYPAL_SANDBOX_MERCHANT_EMAIL'),
+        'client_id' => getenv('PAYPAL_SANDBOX_CLIENT_ID'), 'client_secret' => getenv('PAYPAL_SANDBOX_SECRET'),
+    ]);
+    update_option('woocommerce-ppcp-data-onboarding', ['completed' => true, 'setup_done' => true, 'gateways_synced' => true, 'gateways_refreshed' => true]);
+    update_option('woocommerce_ppcp-gateway_settings', ['enabled' => 'yes', 'title' => 'PayPal']);
+}
 WC_Install::create_pages();
 WC_Tax::_insert_tax_rate([
     'tax_rate_country' => 'DE', 'tax_rate_state' => '', 'tax_rate' => '19.0000', 'tax_rate_name' => 'VAT',

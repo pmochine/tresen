@@ -1,0 +1,48 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tresen;
+
+use WC_Order;
+use WP_REST_Request;
+use WP_REST_Response;
+
+/** The routes that finish or stop a payment. Every gateway has its own functions for that. */
+function register_payments(): void
+{
+    // WooCommerce cancels unpaid orders after a while, but the payment provider can have the money.
+    add_filter('woocommerce_cancel_unpaid_order', static function (mixed $cancel, WC_Order $order): bool {
+        $clear = $cancel && ($order->get_payment_method() === PAYPAL_GATEWAY ? release_paypal($order) : confirm_payment($order));
+        return $clear && (wc_get_order($order->get_id()) ?: $order)->has_status('pending');
+    }, PHP_INT_MAX, 2);
+    add_action('rest_api_init', static function (): void {
+        foreach (['confirm' => confirm_payment(...), 'cancel' => cancel_payment(...)] as $name => $action) {
+            register_rest_route('tresen/v1', "/order/{$name}", [
+                'methods' => 'POST',
+                'callback' => static fn(WP_REST_Request $request): WP_REST_Response => order_response($request, $action),
+                'permission_callback' => '__return_true',
+            ]);
+        }
+    });
+}
+
+/** @return bool False if the payment provider gave no clear answer. */
+function confirm_payment(WC_Order $order): bool
+{
+    return match ($order->get_payment_method()) {
+        'stripe' => confirm_stripe($order),
+        PAYPAL_GATEWAY => confirm_paypal($order),
+        default => true,
+    };
+}
+
+/** @return bool False if the payment provider gave no clear answer. */
+function cancel_payment(WC_Order $order): bool
+{
+    return match ($order->get_payment_method()) {
+        'stripe' => cancel_stripe($order),
+        PAYPAL_GATEWAY => cancel_paypal($order),
+        default => true,
+    };
+}

@@ -3,20 +3,7 @@ import type { PaymentAdapter } from '@tresen/core'
 import { stripeCard } from '@tresen/core/stripe'
 import { useRuntimeConfig } from 'nuxt/app'
 import { onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
-
-const PATIENCE_MS = 15_000
-
-/** One instance per page, because every instance adds hidden frames. */
-let loading: Promise<Stripe | null> | null = null
-
-function openStripe(key: string): Promise<Stripe | null> {
-  // This import adds the script of Stripe only when somebody calls it.
-  loading ??= import('@stripe/stripe-js/pure').then(({ loadStripe }) => loadStripe(key)).catch((error: unknown) => {
-    loading = null
-    throw error
-  })
-  return loading
-}
+import { openStripe, PATIENCE_MS } from './stripe.ts'
 
 export type CardStatus = 'loading' | 'ready' | 'failed'
 

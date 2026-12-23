@@ -12,6 +12,13 @@ pnpm --dir ../.. build
 trap clean EXIT
 echo "Starting WordPress. This takes about a minute."
 start_shop "${WOO_VERSION:-11.4.1}"
-echo "Open http://localhost:3000"
+# Google Pay needs HTTPS, so this creates a certificate that only the development server uses.
+options=()
+address=http://localhost:3000
+if [ "${1:-}" = https ]; then
+  options=(--https)
+  address=https://localhost:3000
+fi
+echo "Open $address"
 # The page needs only the publishable key.
-env -u STRIPE_TEST_SECRET_KEY NUXT_PUBLIC_TRESEN_STRIPE_KEY="$STRIPE_TEST_PUBLISHABLE_KEY" pnpm dev
+env -u STRIPE_TEST_SECRET_KEY NUXT_PUBLIC_TRESEN_STRIPE_KEY="$STRIPE_TEST_PUBLISHABLE_KEY" pnpm dev ${options[@]+"${options[@]}"}

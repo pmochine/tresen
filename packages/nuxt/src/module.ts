@@ -20,8 +20,10 @@ export default defineNuxtModule<ModuleOptions>({
     nuxt.options.vite.optimizeDeps ??= {}
     nuxt.options.vite.optimizeDeps.include = [...nuxt.options.vite.optimizeDeps.include ?? [], '@tresen/nuxt > @stripe/stripe-js/pure']
     addPlugin(resolve('./runtime/plugin'))
-    for (const name of ['useTresenCart', 'useTresenCheckout', 'useTresenOrder', 'useTresenCard']) {
-      addImports({ name, from: resolve(name === 'useTresenCard' ? './runtime/card' : './runtime/composables') })
+    const files = {
+      useTresenCart: 'composables', useTresenCheckout: 'composables', useTresenOrder: 'composables',
+      useTresenCard: 'card', useTresenWallet: 'wallet',
     }
+    for (const [name, file] of Object.entries(files)) addImports({ name, from: resolve(`./runtime/${file}`) })
   },
 })

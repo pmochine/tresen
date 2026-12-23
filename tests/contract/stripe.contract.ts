@@ -5,7 +5,7 @@ import { control, filled, fixture, fixtureState, isCheckout, value, visitor } fr
 const { stripe: mode } = await fixtureState()
 
 /** `authenticate` replaces the 3D Secure dialog, which needs a browser. */
-function card(paymentMethod: string, authenticate?: (intentId: string) => Promise<string>) {
+function card(paymentMethod: string, authenticate?: (intentId: string) => Promise<string>, wallet?: 'google_pay') {
   const secrets: string[] = []
   const answer = async (clientSecret: string) => {
     secrets.push(clientSecret)
@@ -15,7 +15,7 @@ function card(paymentMethod: string, authenticate?: (intentId: string) => Promis
   const stripe: StripeActions = {
     handleNextAction: ({ clientSecret }) => answer(clientSecret), confirmCardPayment: answer,
   }
-  return { secrets, payment: stripeCard({ stripe, createPaymentMethod: async () => ({ paymentMethod: { id: paymentMethod } }) }) }
+  return { secrets, payment: stripeCard({ stripe, ...(wallet ? { wallet } : {}), createPaymentMethod: async () => ({ paymentMethod: { id: paymentMethod } }) }) }
 }
 
 beforeEach(async () => { await control({ fault: '', capture: true }) })
@@ -37,6 +37,11 @@ describe(`Stripe card (${mode})`, () => {
     expect(value(await submit())).toMatchObject({ state: 'paid', total: reviewed.total })
     expect(value(await cart.get()).items).toEqual([])
     expect(await control()).toHaveLength(before.length + 1)
+  })
+
+  it('accepts a card that comes from a wallet', async () => {
+    const { submit } = await filled(fixture.tea, 2, card('pm_card_visa', undefined, 'google_pay').payment)
+    expect(value(await submit()).state).toBe('paid')
   })
 
   it('reports a declined card and pays the same order with another card', async () => {

@@ -25,6 +25,7 @@ To set the values at runtime, use `NUXT_PUBLIC_TRESEN_BACKEND` and `NUXT_PUBLIC_
 | `useTresenCheckout()` | Places an order with `submit()` and reports `state`, `outcome` and `error`. |
 | `useTresenOrder()` | Reads the last order of this tab with `load()`, for the confirmation page. |
 | `useTresenCard(container)` | Shows the card field of Stripe and creates the payment for `submit()`. |
+| `useTresenWallet(container, approve)` | Shows the buttons of Apple Pay and Google Pay. |
 
 All actions work only in the browser. On the server, the cart is `null`, so the page that the server sends holds no data of a customer.
 
@@ -33,6 +34,18 @@ All actions work only in the browser. On the server, the cart is `null`, so the 
 While a payment is not finished, `useTresenCheckout().open` is true in every tab, and the cart is locked. When the checkout page opens, call `recover()` in `onMounted()`. If the payment is still open after that, offer a button for `recover()` and one for `cancel()`.
 
 Do not call `recover()` because `open` changed. The other tab can be about to send its order, and the question can stop that order. If a customer opens the payment page in a second tab at that moment, the same can happen. No payment starts then, and the customer can try again.
+
+## Apple Pay and Google Pay
+
+Show the buttons after the customer entered the address and the shipping method, because the wallet approves the total of the cart. The function `approve` gets the payment and the approved cart. Give both to `submit()` and return its result:
+
+```ts
+const { status } = useTresenWallet(container, ({ payment, reviewed }) => submit({ customer, payment, reviewed }))
+```
+
+If the cart changes while the wallet is open, the checkout refuses the order and nobody pays. The `status` is `unavailable` if the browser has no wallet, or if WooCommerce and Stripe count the currency in different units.
+
+Stripe shows the buttons only on HTTPS. Turn on both wallets in the payment settings of your Stripe account, and register your domain there for Apple Pay. Google Pay also hides its button if the browser does not trust the certificate.
 
 ## Confirmation page
 

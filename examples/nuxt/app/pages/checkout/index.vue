@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Outcome, Result } from '@tresen/core'
+import type { CheckoutInput, Outcome, Result } from '@tresen/core'
 import { bankTransfer } from '@tresen/core/bacs'
 
 const { cart, pending, error: cartError, customer: sendCustomer, shipping } = useTresenCart()
@@ -33,6 +33,12 @@ async function saveAddress() {
 const PLACED = new Set(['paid', 'awaiting-transfer', 'on-hold', 'refunded'])
 async function settle(result: Result<Outcome | null>) {
   if (result.ok && result.value && PLACED.has(result.value.state)) await navigateTo('/checkout/complete')
+}
+
+async function payWithWallet(approval: Pick<CheckoutInput, 'payment' | 'reviewed'>) {
+  const result = await submit({ customer: customer(), ...approval })
+  await settle(result)
+  return result
 }
 
 async function order() {
@@ -89,6 +95,7 @@ onMounted(async () => {
 
       <fieldset>
         <legend>3. Payment</legend>
+        <WalletButtons :approve="payWithWallet" />
         <label class="choice"><input v-model="method" type="radio" value="stripe"> Card</label>
         <label class="choice"><input v-model="method" type="radio" value="bacs"> Bank transfer</label>
         <CardField v-if="method === 'stripe'" ref="card" />

@@ -37,7 +37,7 @@ options=(
   --env WORDPRESS_DB_USER=wordpress
   --env WORDPRESS_DB_PASSWORD=wordpress
   --env WORDPRESS_CONFIG_EXTRA="
-    define('TRESEN_ORIGINS', ['http://localhost:3000']);
+    define('TRESEN_ORIGINS', ['http://localhost:3000', 'https://localhost:3000']);
     define('TRESEN_RETURN_URL', 'http://localhost:3000/checkout/complete');
     define('DISABLE_WP_CRON', true);"
 )

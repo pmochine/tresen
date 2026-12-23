@@ -1,0 +1,57 @@
+import type { StripeExpressCheckoutElementOptions } from '@stripe/stripe-js'
+import type { Outcome, Result } from '@tresen/core'
+import { useRuntimeConfig } from 'nuxt/app'
+import { onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
+import { useTresenCart, useTresenCheckout } from './composables.ts'
+import { openStripe, PATIENCE_MS } from './stripe.ts'
+import { createWalletButton, type WalletApproval, type WalletButton, type WalletStatus } from './wallet-button.ts'
+
+/**
+ * Shows the buttons of Apple Pay and Google Pay in `container`. Mount it after the customer entered the
+ * address and the shipping method, because the wallet approves the total of the cart. `approve` gets the
+ * payment and the approved cart, and it must return the result of `submit()`.
+ */
+export function useTresenWallet(
+  container: Readonly<Ref<HTMLElement | null>>,
+  approve: (approval: WalletApproval) => Promise<Result<Outcome>>,
+  element: StripeExpressCheckoutElementOptions = {},
+) {
+  const { stripeKey } = useRuntimeConfig().public.tresen as { stripeKey: string }
+  const { cart, pending } = useTresenCart()
+  const { open } = useTresenCheckout()
+  const status = ref<WalletStatus>('loading')
+  let button: WalletButton | null = null
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let gone = false
+
+  function report(next: WalletStatus): void {
+    clearTimeout(timer)
+    status.value = next
+  }
+
+  onMounted(async () => {
+    timer = setTimeout(() => { status.value = 'failed' }, PATIENCE_MS)
+    try {
+      const stripe = await openStripe(stripeKey)
+      if (gone || !stripe || !container.value) return
+      button = createWalletButton({
+        stripe, approve, report, element,
+        cart: () => (open.value || pending.value ? null : cart.value),
+      })
+      if (button) button.mount(container.value)
+      else report('unavailable')
+    } catch (error) {
+      report('failed')
+      console.error(error)
+    }
+  })
+  watch([cart, pending], () => button?.update())
+  onBeforeUnmount(() => {
+    gone = true
+    clearTimeout(timer)
+    button?.destroy()
+    button = null
+  })
+
+  return { status }
+}

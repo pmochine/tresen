@@ -21,6 +21,8 @@ export interface StripeActions {
 
 export interface StripeCardOptions {
   stripe: StripeActions
+  /** Set this if the card comes from a wallet. The gateway then offers Stripe only the type "card". */
+  wallet?: 'apple_pay' | 'google_pay'
   /** Creates the payment method from your card form, for example with `stripe.createPaymentMethod()`. */
   createPaymentMethod(customer: Customer, cart: Cart): Promise<{ paymentMethod?: { id: string } | undefined; error?: StripeError | undefined }>
 }
@@ -44,7 +46,7 @@ async function authenticate(stripe: StripeActions, clientSecret: string): Promis
 }
 
 /** Card payments with the plugin "WooCommerce Stripe Gateway". */
-export function stripeCard({ stripe, createPaymentMethod }: StripeCardOptions): PaymentAdapter {
+export function stripeCard({ stripe, wallet, createPaymentMethod }: StripeCardOptions): PaymentAdapter {
   return {
     gateway: 'stripe',
 
@@ -60,6 +62,7 @@ export function stripeCard({ stripe, createPaymentMethod }: StripeCardOptions): 
         { key: 'payment_method', value: 'stripe' },
         { key: 'wc-stripe-payment-method', value: paymentMethod.id },
         { key: 'wc-stripe-is-deferred-intent', value: true },
+        ...(wallet ? [{ key: 'express_payment_type', value: wallet }] : []),
       ] })
     },
 

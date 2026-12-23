@@ -302,7 +302,16 @@ Export adapters through optional core subpaths. Start with bank transfer (`bacs`
 
 For Stripe cards (`stripe`), inject a narrow Stripe.js interface. Nuxt owns loading, mounting and disposal. After a loading timeout, accept late SDK success. Use deferred payment methods and one response parser. Run `handleNextAction` for 3D Secure. If the intent still requires action (`requires_action`), call `confirmCardPayment` once. On network errors or ambiguous SDK failures, reject `run()` and verify under lock. Never persist intent secrets.
 
-Later, test wallet shipping, amount synchronization and confirmation separately. For PayPal Payments (`ppcp-gateway`), bind the advertised ID. Obtain fresh reCAPTCHA tokens per attempt and support explicit v2 challenges. Report missing approval redirects. After confirmed cancellation, restore the matching cart without overwriting newer items.
+Apple Pay and Google Pay use the same gateway. The customer enters the address and the shipping method first, so the wallet only approves the final total. The approval names the revision and the total that the wallet showed, and the checkout refuses any other cart. If WooCommerce and Stripe count a currency in different units, the shop offers no wallet. Collecting the address in the wallet comes later. Tests with a real wallet need trusted HTTPS, and Apple Pay also needs a public, registered domain.
+
+PayPal is stage 8. The gateway 4.2.3 creates the PayPal order inside the checkout request and answers with a link to PayPal. The money moves only when the customer returns to WordPress, or when a webhook of PayPal arrives. That gives these rules, which the PayPal sandbox must confirm:
+
+- The plugin saves the ID of the PayPal order when it is created, because the gateway saves it only after the return.
+- PayPal cannot end an order that nobody approved. So `cancel()` closes the order in WooCommerce, and the plugin must refuse every later capture of a closed order, from the return page and from a webhook.
+- If the capture times out, the gateway marks the order as `failed` although PayPal can have the money. So `confirm()` asks PayPal before the client reports `failed`.
+- `cancel()` and `confirm()` hold the processing lock of the gateway.
+
+For PayPal Payments (`ppcp-gateway`), bind the advertised ID. Obtain fresh reCAPTCHA tokens per attempt and support explicit v2 challenges. Report missing approval redirects. After confirmed cancellation, restore the matching cart without overwriting newer items.
 
 ## 5. WordPress integration
 

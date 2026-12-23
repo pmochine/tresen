@@ -27,6 +27,11 @@ export function useTresenWallet(
 
   const current = () => (open.value || pending.value ? null : cart.value)
 
+  function startTimer(): void {
+    clearTimeout(timer)
+    timer = setTimeout(() => { status.value = 'failed' }, PATIENCE_MS)
+  }
+
   function report(next: WalletStatus): void {
     clearTimeout(timer)
     status.value = next
@@ -35,6 +40,7 @@ export function useTresenWallet(
   // While the cart is locked, this waits for the next change.
   function show(): void {
     if (button || gone || !stripe || !container.value || !current()) return
+    startTimer()
     try {
       button = createWalletButton({
         stripe, approve, report, element,
@@ -49,7 +55,7 @@ export function useTresenWallet(
   }
 
   onMounted(async () => {
-    timer = setTimeout(() => { status.value = 'failed' }, PATIENCE_MS)
+    startTimer()
     try {
       stripe = await openStripe(stripeKey)
       if (stripe && !current()) clearTimeout(timer)

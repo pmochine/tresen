@@ -37,7 +37,7 @@ Do not call `recover()` because `open` changed. The other tab can be about to se
 
 ## Apple Pay and Google Pay
 
-Show the buttons after the customer entered the address and the shipping method, because the wallet approves the total of the cart. The function `approve` gets the payment and the approved cart. Give both to `submit()` and return its result:
+Show the buttons after the customer entered the address and the shipping method, because the wallet approves the total of the cart. The function `approve` gets the payment and the approved cart. Give both to `submit()` and return its result. If `approve` throws an error, the wallet gets no message, because the payment can be complete:
 
 ```ts
 const { status } = useTresenWallet(container, ({ payment, reviewed }) => submit({ customer, payment, reviewed }))

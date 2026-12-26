@@ -14,10 +14,10 @@ export interface Session {
   token: string
   /** Changes with every write. Storage compares it. */
   revision: string
-  /** Changes before every item change and when another client changed the items. */
+  /** Changes with item and coupon mutations and when another client changes them. */
   cartRevision: string
-  /** Internal: the items that the server reported last. Do not read this. */
-  cartItems?: string
+  /** Internal fingerprint of the last observed items and coupons. */
+  cartContents?: string
   attempt?: Attempt
 }
 
@@ -63,12 +63,12 @@ export interface SessionStore {
    */
   renewToken(sent: Session, token: string): Promise<Result<Session>>
   /**
-   * Marks the items as changed. Call it before the request leaves. If a payment
+   * Marks the cart contents as changed. Call it before the request leaves. If a payment
    * attempt is open, it changes nothing and the result still contains the attempt.
    */
   rotateCart(id: string): Promise<Result<Session>>
-  /** Records the items that the server reported and rotates the revision if they differ. */
-  observeItems(id: string, items: string): Promise<Result<Session>>
+  /** Records the contents that the server reported and rotates the revision if they differ. */
+  observeContents(id: string, contents: string): Promise<Result<Session>>
   /** Removes an expired session. It keeps a session with an open payment attempt. */
   discardExpired(id: string): Promise<Result<boolean>>
   /** Locks the cart for one checkout. Only one tab can succeed. */
@@ -163,10 +163,10 @@ export function createSessionStore(storage: SessionStorage, randomId: () => stri
     rotateCart: (id) => update(id, (current) =>
       current.attempt ? current : { ...current, cartRevision: randomId() }),
 
-    observeItems: (id, items) => update(id, (current) => {
-      if (current.cartItems === items) return current
-      const cartRevision = current.cartItems === undefined ? current.cartRevision : randomId()
-      return { ...current, cartItems: items, cartRevision }
+    observeContents: (id, contents) => update(id, (current) => {
+      if (current.cartContents === contents) return current
+      const cartRevision = current.cartContents === undefined ? current.cartRevision : randomId()
+      return { ...current, cartContents: contents, cartRevision }
     }),
 
     discardExpired: (id) => remove(id, (current) => !current.attempt),

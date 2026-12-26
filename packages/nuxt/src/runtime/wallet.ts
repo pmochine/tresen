@@ -1,23 +1,25 @@
-import type { StripeExpressCheckoutElementOptions } from '@stripe/stripe-js'
 import type { Outcome, Result } from '@tresen/core'
 import { useRuntimeConfig } from 'nuxt/app'
 import { onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { useTresenCart, useTresenCheckout } from './composables.ts'
 import { openStripe, PATIENCE_MS } from './stripe.ts'
-import { createWalletButton, type WalletApproval, type WalletButton, type WalletStatus } from './wallet-button.ts'
+import { createWalletButton, type WalletApproval, type WalletButton, type WalletButtonOptions, type WalletStatus } from './wallet-button.ts'
+
+export interface WalletOptions extends Pick<WalletButtonOptions, 'locale' | 'element'> {
+  express?: true | { countries?: string[] }
+}
 
 /**
- * Shows the buttons of Apple Pay and Google Pay in `container`. Mount it after the customer entered the
- * address and the shipping method, because the wallet approves the total of the cart. `approve` gets the
- * payment and the approved cart, and it must return the result of `submit()`.
+ * Shows Apple Pay and Google Pay in `container`. Express mode collects the address and shipping
+ * method in the wallet. `approve` must return the result of `submit()`.
  */
 export function useTresenWallet(
   container: Readonly<Ref<HTMLElement | null>>,
   approve: (approval: WalletApproval) => Promise<Result<Outcome>>,
-  element: StripeExpressCheckoutElementOptions = {},
+  options: WalletOptions = {},
 ) {
   const { stripeKey } = useRuntimeConfig().public.tresen as { stripeKey: string }
-  const { cart, pending } = useTresenCart()
+  const { cart, pending, destination, shipping } = useTresenCart()
   const { open } = useTresenCheckout()
   const status = ref<WalletStatus>('loading')
   let stripe: Awaited<ReturnType<typeof openStripe>> = null
@@ -43,7 +45,14 @@ export function useTresenWallet(
     startTimer()
     try {
       button = createWalletButton({
-        stripe, approve, report, element,
+        stripe, approve, report,
+        ...(options.element && { element: options.element }),
+        ...(options.locale && { locale: options.locale }),
+        ...(options.express && { express: {
+          ...(options.express === true ? {} : options.express),
+          destination,
+          choose: shipping,
+        } }),
         cart: current,
       })
       if (button) button.mount(container.value)

@@ -1,13 +1,26 @@
 import type { Stripe } from '@stripe/stripe-js'
 import type { Cart, Customer, Money, Outcome, Result } from '@tresen/core'
 import { describe, expect, it, vi } from 'vitest'
-import { createWalletButton, walletAmount, type WalletApproval } from '../src/runtime/wallet-button.ts'
+import { createWalletButton, walletAmount, type WalletApproval, type WalletButtonOptions } from '../src/runtime/wallet-button.ts'
 
 const money = (amount: number, currency = 'EUR', minorUnit = 2) => ({ amount, currency, minorUnit }) as Money
-const cartOf = (amount: number, revision = 'r1') => ({ revision, total: money(amount) }) as Cart
+const cartOf = (amount: number, revision = 'r1'): Cart => ({
+  revision, total: money(amount), needsShipping: true, packages: [0],
+  items: [], coupons: [], needsPayment: true, gateways: [], issues: [], shipping: null,
+  subtotal: { net: money(amount), tax: money(0) }, discount: { net: money(0), tax: money(0) },
+  fees: { net: money(0), tax: money(0) }, tax: money(0),
+  rates: [
+    { packageId: 0, id: 'other', name: 'Other', selected: false, cost: { net: money(400), tax: money(76) } },
+    { packageId: 0, id: 'parcel', name: 'Parcel', selected: true, cost: { net: money(500), tax: money(95) } },
+  ],
+})
 const paid: Result<Outcome> = { ok: true, value: { state: 'paid', orderId: 7, total: money(1785), extra: {} } }
 
-function setup(outcome: Result<Outcome> = paid, created: object = { paymentMethod: { id: 'pm_1' } }) {
+function setup(
+  outcome: Result<Outcome> = paid,
+  created: object = { paymentMethod: { id: 'pm_1' } },
+  options: Pick<WalletButtonOptions, 'express' | 'locale' | 'element'> = {},
+) {
   const page: { cart: Cart | null } = { cart: cartOf(1785) }
   const handlers = new Map<string, (event: unknown) => unknown>()
   const button = { on: (name: string, handler: (event: unknown) => unknown) => { handlers.set(name, handler) }, mount: vi.fn(), destroy: vi.fn() }
@@ -15,15 +28,15 @@ function setup(outcome: Result<Outcome> = paid, created: object = { paymentMetho
   const stripe = { elements: vi.fn(() => elements), createPaymentMethod: vi.fn(async () => created) }
   const approve = vi.fn(async (_approval: WalletApproval) => outcome)
   const report = vi.fn()
-  const wallet = createWalletButton({ stripe: stripe as unknown as Stripe, cart: () => page.cart, approve, report })
+  const wallet = createWalletButton({ stripe: stripe as unknown as Stripe, cart: () => page.cart, approve, report, ...options })
   const fire = async (name: string, event: object = {}) => { await handlers.get(name)?.(event) }
   const click = async () => {
     const event = { resolve: vi.fn(), reject: vi.fn() }
     await fire('click', event)
     return event
   }
-  const confirm = async (expressPaymentType = 'google_pay') => {
-    const event = { expressPaymentType, paymentFailed: vi.fn() }
+  const confirm = async (expressPaymentType = 'google_pay', details: object = {}) => {
+    const event = { expressPaymentType, paymentFailed: vi.fn(), ...details }
     await fire('confirm', event)
     return event
   }
@@ -37,6 +50,7 @@ describe('wallet button', () => {
     page.cart = cartOf(9999, 'r2')
     expect((await confirm()).paymentFailed).not.toHaveBeenCalled()
     const approval = approve.mock.calls[0]![0]
+    expect(approval.customer).toBeNull()
     expect(approval.reviewed).toEqual({ revision: 'r1', total: money(1785) })
     expect(await approval.payment.prepare({} as Customer, {} as Cart)).toMatchObject({ ok: true, value: { data: expect.arrayContaining([
       { key: 'wc-stripe-payment-method', value: 'pm_1' }, { key: 'express_payment_type', value: 'google_pay' },
@@ -123,10 +137,9 @@ describe('wallet button', () => {
     expect(elements.update).toHaveBeenCalledTimes(2)
     expect(elements.update).toHaveBeenLastCalledWith({ amount: 1785, currency: 'eur' })
     finishLast({})
-    await last
-    expect((await click()).resolve).toHaveBeenCalled()
+    await vi.waitFor(async () => expect((await click()).resolve).toHaveBeenCalled())
     await confirm(type)
-    expect(approve.mock.calls[0]?.[0].reviewed).toEqual(page.cart)
+    expect(approve.mock.calls[0]?.[0].reviewed).toMatchObject({ revision: 'r2', total: money(1785) })
   })
 
   it.each(['error', 'rejection'])('disables the wallet after an update %s', async (failure) => {
@@ -156,5 +169,232 @@ describe('wallet button', () => {
     for (const total of [money(0), money(5000, 'HUF', 0), money(500, 'MGA', 2), money(500, 'COP', 0), money(18, 'EUR', 0), money(50000, 'JPY', 2), money(500, 'ISK', 0), money(1000, 'KWD', 3)]) {
       expect(walletAmount(total)).toBeNull()
     }
+  })
+})
+
+const good = (value: Cart): Result<Cart> => ({ ok: true, value })
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => { resolve = done })
+  return { promise, resolve }
+}
+const details = {
+  billingDetails: {
+    email: 'test@example.com', name: '  A   B  C  ',
+    address: { line1: 'Billing line', line2: 'Suite', city: 'Town', state: 'BE', postal_code: '12345', country: 'DE' },
+  },
+  shippingAddress: {
+    name: 'D',
+    address: { line1: 'Shipping line', line2: null, city: 'Town', state: '', postal_code: '12345', country: 'DE' },
+  },
+}
+
+function expressSetup() {
+  const destination = vi.fn<NonNullable<WalletButtonOptions['express']>['destination']>().mockResolvedValue(good(cartOf(2000)))
+  const chosen = cartOf(1900)
+  const choose = vi.fn<NonNullable<WalletButtonOptions['express']>['choose']>().mockResolvedValue(good({
+    ...chosen, rates: chosen.rates.map((rate) => ({ ...rate, selected: rate.id === 'other' })),
+  }))
+  const mocks = setup(paid, undefined, {
+    locale: 'de', element: { paymentMethods: { link: 'auto', googlePay: 'always' } },
+    express: { countries: ['DE'], destination, choose },
+  })
+  const confirm = (fields: object = details) => mocks.confirm('apple_pay', fields)
+  const change = (name = 'shippingaddresschange') => {
+    const event = {
+      address: details.shippingAddress.address,
+      shippingRate: { id: 'other' },
+      resolve: vi.fn(),
+      reject: vi.fn(),
+    }
+    return { event, done: mocks.fire(name, event) }
+  }
+  return { ...mocks, confirm, change, destination, choose }
+}
+
+describe('express wallet', () => {
+  it('sets the locale and requests contact details and countries when it creates the element', async () => {
+    const { click, elements, stripe } = expressSetup()
+    expect(stripe.elements).toHaveBeenCalledWith(expect.objectContaining({ locale: 'de' }))
+    expect(elements.create).toHaveBeenCalledWith('expressCheckout', expect.objectContaining({
+      emailRequired: true, billingAddressRequired: true, shippingAddressRequired: true, allowedShippingCountries: ['DE'],
+      paymentMethods: { googlePay: 'always', link: 'never', paypal: 'never', klarna: 'never', amazonPay: 'never' },
+    }))
+    expect((await click()).resolve).toHaveBeenCalledExactlyOnceWith({ shippingRates: [
+      { id: 'parcel', displayName: 'Parcel', amount: 595 },
+      { id: 'other', displayName: 'Other', amount: 476 },
+    ] })
+  })
+
+  it.each([{ needsShipping: false }, { packages: [] }, { packages: [0, 1] }, { rates: [] }])(
+    'rejects a click for a cart without a usable shipping option (%j)', async (override) => {
+      const { page, click, confirm, approve } = expressSetup()
+      page.cart = { ...cartOf(1785), ...override }
+      const event = await click()
+      expect(event.reject).toHaveBeenCalled()
+      expect(event.resolve).not.toHaveBeenCalled()
+      expect((await confirm()).paymentFailed).toHaveBeenCalledWith({ reason: 'fail' })
+      expect(approve).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each(['shippingaddresschange', 'shippingratechange'])('waits for Stripe after %s and submits its customer and reviewed cart', async (name) => {
+    const { change, click, confirm, destination, choose, elements, approve, page, wallet } = expressSetup()
+    await click()
+    const update = deferred<{}>()
+    elements.update.mockReturnValueOnce(update.promise)
+    const changed = change(name)
+    // The Nuxt watcher also runs while a write hides the cart and again when it returns.
+    page.cart = null
+    wallet?.update()
+    await vi.waitFor(() => expect(elements.update).toHaveBeenCalledTimes(1))
+    const amount = name === 'shippingaddresschange' ? 2000 : 1900
+    page.cart = cartOf(amount)
+    wallet?.update()
+    expect(elements.update).toHaveBeenCalledExactlyOnceWith({ amount, currency: 'eur' })
+    expect(changed.event.resolve).not.toHaveBeenCalled()
+    update.resolve({})
+    await changed.done
+    expect(changed.event.resolve).toHaveBeenCalledOnce()
+    if (name === 'shippingaddresschange') {
+      expect(destination).toHaveBeenCalledExactlyOnceWith({ country: 'DE', city: 'Town', state: '', postcode: '12345' })
+      expect(changed.event.resolve.mock.calls[0]?.[0].shippingRates[0].id).toBe('parcel')
+    } else {
+      expect(choose).toHaveBeenCalledExactlyOnceWith(0, 'other')
+      expect(changed.event.resolve.mock.calls[0]?.[0].shippingRates[0].id).toBe('other')
+    }
+    expect((await confirm()).paymentFailed).not.toHaveBeenCalled()
+    expect(approve).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      reviewed: { revision: 'r1', total: money(amount) },
+      customer: {
+        billing: { firstName: 'A B', lastName: 'C', email: 'test@example.com',
+          address1: 'Billing line', address2: 'Suite', city: 'Town', state: 'BE', postcode: '12345', country: 'DE' },
+        shipping: { firstName: 'D', lastName: '', address1: 'Shipping line', city: 'Town', postcode: '12345', country: 'DE' },
+      },
+    }))
+  })
+
+  it('keeps the newest WooCommerce response when events complete out of order', async () => {
+    const { change, click, confirm, destination, approve, elements } = expressSetup()
+    const slow = deferred<Result<Cart>>()
+    destination.mockReturnValueOnce(slow.promise)
+    await click()
+    const older = change()
+    const newer = change('shippingratechange')
+    await newer.done
+    slow.resolve(good(cartOf(2500)))
+    await older.done
+    expect(older.event.reject).toHaveBeenCalledOnce()
+    expect(older.event.resolve).not.toHaveBeenCalled()
+    expect(newer.event.resolve).toHaveBeenCalledOnce()
+    expect(elements.update).toHaveBeenCalledExactlyOnceWith({ amount: 1900, currency: 'eur' })
+    await confirm()
+    expect(approve.mock.calls[0]?.[0].reviewed.total).toEqual(money(1900))
+  })
+
+  it('serializes overlapping Stripe updates and reviews only the latest accepted total', async () => {
+    const { change, click, confirm, elements, approve } = expressSetup()
+    const first = deferred<{}>()
+    elements.update.mockReturnValueOnce(first.promise)
+    await click()
+    const older = change()
+    await vi.waitFor(() => expect(elements.update).toHaveBeenCalledWith({ amount: 2000, currency: 'eur' }))
+    const newer = change('shippingratechange')
+    await Promise.resolve()
+    expect(elements.update).toHaveBeenCalledTimes(1)
+    first.resolve({})
+    await Promise.all([older.done, newer.done])
+    expect(older.event.reject).toHaveBeenCalledOnce()
+    expect(older.event.resolve).not.toHaveBeenCalled()
+    expect(newer.event.resolve).toHaveBeenCalledOnce()
+    expect(elements.update).toHaveBeenLastCalledWith({ amount: 1900, currency: 'eur' })
+    await confirm()
+    expect(approve.mock.calls[0]?.[0].reviewed.total).toEqual(money(1900))
+  })
+
+  it.each(['no rate', 'multiple packages', 'WooCommerce error', 'changed revision', 'rejected update'])(
+    'sends no order after %s', async (failure) => {
+      const { change, click, confirm, destination, elements, approve } = expressSetup()
+      if (failure === 'no rate') destination.mockResolvedValueOnce(good({ ...cartOf(2000), rates: [] }))
+      if (failure === 'multiple packages') destination.mockResolvedValueOnce(good({ ...cartOf(2000), packages: [0, 1] }))
+      if (failure === 'WooCommerce error') destination.mockResolvedValueOnce({ ok: false, error: { code: 'offline', kind: 'transport' } })
+      if (failure === 'changed revision') destination.mockResolvedValueOnce(good(cartOf(2000, 'r2')))
+      if (failure === 'rejected update') elements.update.mockRejectedValueOnce(new Error('offline'))
+      await click()
+      const { done, event } = change()
+      await done
+      expect(event.reject).toHaveBeenCalledOnce()
+      expect(event.resolve).not.toHaveBeenCalled()
+      expect((await confirm()).paymentFailed).toHaveBeenCalledWith({ reason: 'fail' })
+      expect(approve).not.toHaveBeenCalled()
+    },
+  )
+
+  it('rejects a shipping change after 20 seconds and ignores the late reply', async () => {
+    vi.useFakeTimers()
+    try {
+      const { change, click, confirm, destination, elements, approve } = expressSetup()
+      const slow = deferred<Result<Cart>>()
+      destination.mockReturnValueOnce(slow.promise)
+      await click()
+      const { event, done } = change()
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(event.reject).toHaveBeenCalledOnce()
+      slow.resolve(good(cartOf(2500)))
+      await done
+      expect(event.resolve).not.toHaveBeenCalled()
+      expect(elements.update).not.toHaveBeenCalled()
+      expect((await confirm()).paymentFailed).toHaveBeenCalledWith({ reason: 'fail' })
+      expect(approve).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('sends no order if Stripe refuses the shipping rates', async () => {
+    const { click, fire, confirm, approve } = expressSetup()
+    await click()
+    const reject = vi.fn()
+    await fire('shippingaddresschange', {
+      address: details.shippingAddress.address,
+      resolve: () => { throw new Error('Stripe rejected the rates') },
+      reject,
+    })
+    expect(reject).toHaveBeenCalledOnce()
+    expect((await confirm()).paymentFailed).toHaveBeenCalledWith({ reason: 'fail' })
+    expect(approve).not.toHaveBeenCalled()
+  })
+
+  it.each([cartOf(2000), cartOf(1785, 'r2')])('passes the reviewed cart to submit after an outside change (%j)', async (cart) => {
+    const { click, confirm, page, wallet, approve, elements } = expressSetup()
+    approve.mockImplementationOnce(async ({ reviewed }) => reviewed.revision === page.cart?.revision
+      && reviewed.total.amount === page.cart.total.amount
+      ? paid : { ok: false, error: { code: 'cart-changed', kind: 'conflict' } })
+    await click()
+    page.cart = cart
+    wallet?.update()
+    expect(elements.update).not.toHaveBeenCalled()
+    expect((await confirm()).paymentFailed).toHaveBeenCalledWith({ reason: 'fail' })
+    expect(approve.mock.calls[0]?.[0].reviewed).toEqual({ revision: 'r1', total: money(1785) })
+  })
+
+  it.each(['line1', 'city', 'postal_code', 'country'])('rejects missing %s in either address', async (field) => {
+    for (const [side, reason] of [['billingDetails', 'invalid_billing_address'], ['shippingAddress', 'invalid_shipping_address']] as const) {
+      const { click, confirm, approve, stripe } = expressSetup()
+      const missing = { ...details[side], address: { ...details[side].address, [field]: ' ' } }
+      await click()
+      expect((await confirm({ ...details, [side]: missing })).paymentFailed).toHaveBeenCalledWith({ reason })
+      expect(stripe.createPaymentMethod).not.toHaveBeenCalled()
+      expect(approve).not.toHaveBeenCalled()
+    }
+  })
+
+  it('rejects missing email before preparing payment', async () => {
+    const { click, confirm, approve, elements } = expressSetup()
+    await click()
+    const withoutEmail = { ...details, billingDetails: { ...details.billingDetails, email: undefined } }
+    expect((await confirm(withoutEmail)).paymentFailed).toHaveBeenCalledWith({ reason: 'invalid_billing_address' })
+    expect(elements.submit).not.toHaveBeenCalled()
+    expect(approve).not.toHaveBeenCalled()
   })
 })

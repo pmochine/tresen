@@ -1,7 +1,8 @@
 # @tresen/nuxt
 
 This module connects a Nuxt shop to the Tresen checkout for WooCommerce.
-It shares the guest cart across tabs. It also checks the order after payment.
+It shares the guest cart across tabs, including coupon additions and removals.
+It also checks the order after payment.
 
 ## Install
 
@@ -179,10 +180,14 @@ The cart is `null` during server rendering.
 | `update({ key, previous, quantity })` | Change a line. Pass the quantity the customer saw as `previous`. |
 | `remove({ key, previous })` | Remove that line. |
 | `customer({ billing, shipping })` | Save both addresses and get rates. |
+| `destination({ country, state?, postcode?, city? })` | Quote shipping using the same partial destination for billing and shipping. |
 | `shipping(packageId, rateId)` | Select a rate for one parcel. |
 | `applyCoupon(code)`, `removeCoupon(code)` | Apply or remove a coupon. |
 
 Check `result.ok`. Translate `error.code` and show `serverMessage` only as plain text.
+Each item has an SKU that can be empty, a plain-text first image or `null`, and
+the unit price. Use `subtotal` for the line before discounts and `total` for the
+line after discounts. Both give the net amount and tax.
 For `cart-changed` or `total-changed`, show the updated cart and ask for confirmation again.
 For `plugin-too-old` or `plugin-too-new`, check the installed versions. No order was sent.
 
@@ -193,16 +198,52 @@ Do not watch `open` to trigger recovery. That can stop an order another tab is s
 
 ## Other payment methods
 
-- **Card** — Pass a DOM ref to `useTresenCard(container)`. Wait for `status.value === 'ready'`.
-  Use the adapter from `payment()` in place of `bankTransfer()` if it is available.
-  The module uses `stripeCard` from `@tresen/core/stripe`.
-- **Apple Pay and Google Pay** — Mount `useTresenWallet(container, approve)` after shipping selection.
-  In `approve({ payment, reviewed })`, return `submit({ customer: details(), payment, reviewed })`.
-  Use the exact cart the wallet approved. Handle the result as above.
-  The wallet blocks clicks during total changes. It reports `failed` if an update fails.
-  It reports `unavailable` if the browser lacks a wallet or the currency units differ.
-  Enable the wallets in Stripe. Use trusted HTTPS and register the domain for Apple Pay.
-- **PayPal** — Import `payPal` from `@tresen/core/paypal`.
-  Pass `payPal()` as the payment. Use `payPal({ sandbox: true })` in test mode.
-  For a `redirect` outcome, call `location.assign(result.value.url)` in the same tab.
-  WordPress sends the customer back to the confirmation page.
+### Card
+
+Pass a DOM ref to `useTresenCard(container, { locale, element })`. Both options are
+optional. `locale` sets the Stripe Elements language and `element` contains the
+card field options. Enable the pay button when `complete.value` is true. Stripe
+sets it when the card input is complete. It clears when the field empties or
+unmounts. Use the adapter from `payment()` when the field is ready.
+
+### Apple Pay and Google Pay
+
+Call `useTresenWallet(container, approve, { locale, element, express })`. All three
+options are optional. `locale` sets the Stripe Elements language and `element`
+contains the wallet button options. Link stays off.
+
+Mount the button after shipping selection to use the address from your page.
+Mount it above the address form with `express: true` to collect the email and
+addresses in the wallet. Use `express: { countries: ['DE'] }` to limit the
+shipping countries. If you offer both buttons, show one at a time.
+
+```ts
+const { status } = useTresenWallet(container, ({ customer, payment, reviewed }) =>
+  submit({ customer: customer ?? details(), payment, reviewed }),
+  { express: true },
+)
+```
+
+In express mode the cart must need shipping and have exactly one parcel with
+at least one WooCommerce rate. The selected rate appears first. The wallet
+shows each rate with tax included. Address and rate changes ask WooCommerce
+for an updated cart. The wallet gives each change 20 seconds to finish.
+If a change fails or there is no shipping rate, the wallet cannot approve it.
+Missing required contact or address fields also stop approval.
+
+Return the result of `submit()` from `approve` and use the exact `reviewed` cart it
+receives. The wallet returns `customer: null` when you collect the address on
+the page. `submit()` sends the full address and asks for a new approval if the
+revision or total changed.
+
+The button blocks clicks while Stripe updates the total. `status` reports
+`failed` if a Stripe update fails and `unavailable` if the browser lacks a wallet
+or the currency units differ. Enable the wallets in Stripe. Use trusted HTTPS
+and register the domain for Apple Pay.
+
+### PayPal
+
+Import `payPal` from `@tresen/core/paypal`. Pass `payPal()` as the payment.
+Use `payPal({ sandbox: true })` in test mode. For a `redirect` outcome, call
+`location.assign(result.value.url)` in the same tab. WordPress sends the
+customer back to the confirmation page.

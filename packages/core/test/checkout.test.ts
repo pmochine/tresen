@@ -35,7 +35,11 @@ function shop() {
     gatewayCalls: [] as string[],
     routes: {} as Record<string, () => Reply>,
     body: () => ({
-      items: server.quantity === 0 ? [] : [{ key: 'a', id: 7, name: 'Tea', quantity: server.quantity, totals: { ...currency, line_total: '1000', line_total_tax: '0' } }],
+      items: server.quantity === 0 ? [] : [{
+        key: 'a', id: 7, name: 'Tea', sku: '', images: [], quantity: server.quantity,
+        prices: { ...currency, price: '1000' },
+        totals: { ...currency, line_subtotal: '1000', line_subtotal_tax: '0', line_total: '1000', line_total_tax: '0' },
+      }],
       coupons: [], needs_shipping: true, needs_payment: true, payment_methods: ['bacs', 'card'], errors: [],
       shipping_rates: [{ package_id: 0, shipping_rates: [{ ...currency, rate_id: 'flat', name: 'Parcel', selected: true, price: '500', taxes: '0' }] }],
       totals: {
@@ -71,7 +75,9 @@ function shop() {
   return { server, fetch }
 }
 
-const session: Session = { id: 's', token: cartToken('t_1'), revision: 'r', cartRevision: 'c0', cartItems: '[["a",2]]' }
+const session: Session = {
+  id: 's', token: cartToken('t_1'), revision: 'r', cartRevision: 'c0', cartContents: '{"items":[["a",2]],"coupons":[]}',
+}
 
 function setup(stored: Session | null = session, weakIds = false) {
   const { server, fetch } = shop()
@@ -124,6 +130,31 @@ describe('submit', () => {
     expect(states).toEqual(['idle', 'preparing', 'submitting', 'verifying', 'awaiting-transfer'])
     // The cart became an order, so the next one starts with a new session.
     expect(await storage.read()).toBeNull()
+  })
+
+  it.each(['same cart', 'coupon change', 'total change'] as const)('checks the destination quote against the full customer (%s)', async (change) => {
+    const { cart, open, server, submit } = setup()
+    const reviewed = await cart.destination({ country: address.country, postcode: address.postcode })
+    if (!reviewed.ok) throw new Error(reviewed.error.code)
+    if (change === 'coupon change') {
+      server.cart = { coupons: [{ code: 'spring' }] }
+      expect(await open().cart.applyCoupon('spring')).toMatchObject({ ok: true })
+    }
+    if (change === 'total change') server.total = '1700'
+
+    const result = await submit(bankTransfer(), reviewed.value)
+    if (change === 'same cart') {
+      expect(result).toMatchObject({ ok: true, value: { state: 'awaiting-transfer' } })
+      expect(server.posts).toMatchObject([{
+        billing_address: { address_1: address.address1, city: address.city, email: customer.billing.email },
+        shipping_address: { address_1: address.address1, city: address.city },
+      }])
+    } else {
+      expect(result).toMatchObject({ ok: false, error: {
+        code: change === 'coupon change' ? 'cart-changed' : 'total-changed', delivery: 'not-sent',
+      } })
+      expect(server.posts).toHaveLength(0)
+    }
   })
 
   it('sends the payment data of the adapter', async () => {

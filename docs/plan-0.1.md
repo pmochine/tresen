@@ -34,7 +34,7 @@ interface Session {
   token: string
   revision: string
   cartRevision: string
-  cartItems?: string
+  cartContents?: string
   attempt?: Attempt
 }
 
@@ -76,6 +76,13 @@ interface Customer {
   shipping: Address
 }
 
+interface Destination {
+  country: string
+  state?: string
+  postcode?: string
+  city?: string
+}
+
 interface Amount {
   net: Money
   tax: Money
@@ -87,7 +94,14 @@ interface CartItem {
   productId: number
   /** Plain text from the server that can contain HTML entities. */
   name: string
+  sku: string
+  /** First image's thumbnail or source as plain text. */
+  image: string | null
   quantity: number
+  /** The line before discounts. */
+  subtotal: Amount
+  /** The unit price in the cart's currency and precision. */
+  price: Money
   /** The line after discounts. */
   total: Amount
 }
@@ -101,7 +115,7 @@ interface ShippingRate {
 }
 
 interface Cart {
-  /** Changes when the items change. A checkout compares it with the reviewed cart. */
+  /** Changes with items or coupons. A checkout compares it with the reviewed cart. */
   revision: string
   items: readonly CartItem[]
   coupons: readonly string[]
@@ -156,6 +170,7 @@ interface CartApi {
   update(change: { key: string; previous: number; quantity: number }): CartResult
   remove(change: { key: string; previous: number }): CartResult
   customer(input: Customer): CartResult
+  destination(input: Destination): CartResult
   shipping(packageId: number | string, rateId: string): CartResult
   applyCoupon(code: string): CartResult
   removeCoupon(code: string): CartResult
@@ -286,11 +301,12 @@ The PayPal adapter checks the approval URL. The `sandbox` option selects the tes
 - If a token expires, the server answers with a new, empty cart. Compare the `user_id` claim of both tokens. If it differs, store nothing and return `cart-token-expired`. Without an attempt, the cart layer can start a new session with a new ID. With an attempt, never replace the session.
 - Classify every failed write as `not-sent`, `rejected` or `unknown`. A `409` from checkout can mean that another checkout runs, so checkout must decide by the error code. After a write timeout, hold the queue until the reply arrives or a second limit ends.
 - Before absolute quantity changes or removal, refresh and reject stale quantities. If a `409` contains a valid cart, adopt it.
+- Quote shipping with `cart.destination()`. It sends the supplied country, state, postcode and city to both addresses. An open payment attempt blocks it. `submit()` still sends the full customer and checks the revision and total.
 
 Core creates all revisions locally with `randomId()`. The Store API supplies none.
 
 - On creation and every committed session write, assign a fresh UUID to `Session.revision` for compare-and-set.
-- When creating a session, generate `Session.cartRevision`. Expose it as `Cart.revision` across reloads. Before each item mutation, rotate it even if delivery later becomes uncertain. Also rotate it on observed external item changes.
+- When creating a session, generate `Session.cartRevision`. Expose it as `Cart.revision` across reloads. Rotate it before item and coupon mutations, even if delivery later becomes uncertain. Also rotate it when a response shows changed contents. The fingerprint uses item keys and quantities and sorted coupon codes. Reading the same contents keeps the revision steady across tabs.
 - When reserving an attempt, copy the reviewed cart revision into `attempt.revision`. Keep it fixed until that attempt ends.
 
 Nuxt supplies `useTresenCart()`, `useTresenCheckout()`, `useTresenOrder()`, `useTresenCard()` and `useTresenWallet()` per application. Keep credentials outside SSR payloads. Share transactional session storage across tabs. When another tab changes the session or the page becomes visible, reread shared state. Ignore a change of the token alone, because every read renews it. Otherwise two tabs refresh each other forever.
@@ -353,9 +369,11 @@ Stripe does not empty the cart after 3D Secure, because its confirmation runs wi
 
 Export adapters through optional core subpaths. Bank transfer (`bacs`) goes straight to verification. PayPal accepts only an HTTPS approval URL on its selected host. It checks the path, token, port and credentials. For any other URL, skip navigation and verify the order.
 
-For Stripe cards (`stripe`), inject a narrow Stripe.js interface. Nuxt owns loading, mounting and disposal. After a loading timeout, accept late SDK success. Use deferred payment methods and one response parser. Run `handleNextAction` for 3D Secure. If the intent still requires action (`requires_action`), call `confirmCardPayment` once. On network errors or ambiguous SDK failures, reject `run()` and verify under lock. Never persist intent secrets.
+For Stripe cards (`stripe`), inject a narrow Stripe.js interface. Nuxt owns loading, mounting and disposal. After a loading timeout, accept late SDK success. `useTresenCard(container, { locale, element })` passes the locale to Stripe Elements and exposes `complete` while the mounted card field is complete. Use deferred payment methods and one response parser. Run `handleNextAction` for 3D Secure. If the intent still requires action (`requires_action`), call `confirmCardPayment` once. On network errors or ambiguous SDK failures, reject `run()` and verify under lock. Never persist intent secrets.
 
-Apple Pay and Google Pay use the same gateway. The customer enters the address and the shipping method first, so the wallet only approves the final total. The approval names the revision and the total that the wallet showed, and the checkout refuses any other cart. If WooCommerce and Stripe count a currency in different units, the shop offers no wallet. Collecting the address in the wallet comes later. Tests with a real wallet need trusted HTTPS, and Apple Pay also needs a public, registered domain.
+Apple Pay and Google Pay use the same gateway. `useTresenWallet(container, approve, { locale, element, express })` passes the locale to Stripe Elements. The shop can show the wallet after the address form, or enable express mode before the form so the wallet collects the email and addresses. Express mode can limit the shipping countries and needs exactly one parcel with at least one WooCommerce rate. It lists the selected rate first and includes tax in each rate. Link stays off.
+
+Express address and rate changes update WooCommerce and wait for Stripe to accept the total within 20 seconds. A failed change clears the reviewed cart. A late reply cannot replace a newer review. Page and tab changes leave the wallet's review alone. The approval supplies the revision and total that the wallet showed and, in express mode, the complete customer details. Missing required email or address fields stop approval. Checkout sends the full addresses and refuses any changed revision or total. If WooCommerce and Stripe count a currency in different units, the shop offers no wallet. Tests with a real wallet need trusted HTTPS, and Apple Pay also needs a public, registered domain.
 
 PayPal is stage 8. The gateway "WooCommerce PayPal Payments" 4.2.3 creates the PayPal order inside the checkout request and answers with a link to PayPal. When the customer returns to WordPress, or when a webhook of PayPal arrives, the gateway captures the money. The core reports the state `redirect` with this link, and the cart stays locked. The adapter accepts only the approval page on the exact host of PayPal.
 

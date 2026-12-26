@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import type { CheckoutInput, Outcome, Result } from '@tresen/core'
-
-const { approve } = defineProps<{ approve: (approval: Pick<CheckoutInput, 'payment' | 'reviewed'>) => Promise<Result<Outcome>> }>()
+const { approve, express } = defineProps<{ approve: Parameters<typeof useTresenWallet>[1]; express?: boolean }>()
 const container = useTemplateRef<HTMLElement>('container')
 const { status } = useTresenWallet(container, (approval) => approve(approval), {
   // A test shop shows the buttons also if the wallet holds no card yet.
-  paymentMethods: { applePay: 'always', googlePay: 'always' },
+  element: { paymentMethods: { applePay: 'always', googlePay: 'always' } },
+  ...(express && { express: { countries: ['DE'] } }),
 })
 </script>
 

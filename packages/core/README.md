@@ -92,6 +92,27 @@ Make `compareAndSet` atomic across tabs. Only write if the stored revision still
 Call `checkout.recover()` when checkout opens. A successful result with `value: null`
 means there is no open attempt in that session.
 
+## Cart items, coupons and shipping
+
+Each cart item includes its `sku`, which can be empty, and `image`, the first image's
+thumbnail or source. The image is a plain-text string or `null`.
+`price` is the unit price reported by WooCommerce. Its currency and precision must
+match the cart. `subtotal` is the line before discounts and `total` is the line
+after discounts. Both give the net amount and tax separately.
+
+The cart revision tracks items and coupon codes. Tabs that share session storage
+can use it to pick up coupon additions and removals. Reading the same contents
+again keeps the same revision, even if WooCommerce changes the order of the lines
+or coupon codes.
+
+Call `cart.destination({ country, state?, postcode?, city? })` to quote shipping
+before you have a full address. Pass a two-letter country code and include the
+other fields you have. The same destination goes to the billing and shipping
+addresses. An open payment attempt blocks this action, just like `cart.customer()`.
+Use the rates WooCommerce returns. Pass the full billing and shipping details
+to `checkout.submit()`. It sends them to WooCommerce and checks the reviewed
+revision and total again before sending the order.
+
 ## Read the result
 
 Check `result.ok` first. On error, use `result.error.code` for your message.

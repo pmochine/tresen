@@ -16,7 +16,14 @@ export interface CartItem {
   productId: number
   /** Plain text from the server that can contain HTML entities. */
   name: string
+  sku: string
+  /** The first image's thumbnail or source, as plain text. */
+  image: string | null
   quantity: number
+  /** The line before discounts. */
+  subtotal: Amount
+  /** The unit price reported by the Store API. */
+  price: Money
   /** The line after discounts. */
   total: Amount
 }
@@ -30,7 +37,7 @@ export interface ShippingRate {
 }
 
 export interface Cart {
-  /** Changes when the items change. A checkout compares it with the reviewed cart. */
+  /** Changes with items or coupons. A checkout compares it with the reviewed cart. */
   revision: string
   items: readonly CartItem[]
   coupons: readonly string[]
@@ -71,6 +78,8 @@ export interface Customer {
   shipping: Address
 }
 
+export type Destination = Pick<Address, 'country' | 'state'> & Partial<Pick<Address, 'postcode' | 'city'>>
+
 export type CartResult = Promise<Result<Cart>>
 
 export interface CartApi {
@@ -83,13 +92,17 @@ export interface CartApi {
   update(change: { key: string; previous: number; quantity: number }): CartResult
   remove(change: { key: string; previous: number }): CartResult
   customer(input: Customer): CartResult
+  destination(input: Destination): CartResult
   shipping(packageId: number | string, rateId: string): CartResult
   applyCoupon(code: string): CartResult
   removeCoupon(code: string): CartResult
 }
 
-const fingerprint = (items: readonly CartItem[]): string =>
-  JSON.stringify(items.map((item) => [item.key, item.quantity]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1)))
+const fingerprint = ({ items, coupons }: Contents): string => JSON.stringify({
+  items: items.map((item) => [item.key, item.quantity] as const)
+    .sort(([a, x], [b, y]) => a < b ? -1 : a > b ? 1 : x - y),
+  coupons: [...coupons].sort(),
+})
 
 const addressBody = (address: Address) => ({
   first_name: address.firstName,
@@ -124,12 +137,12 @@ export const customerBody = ({ billing, shipping }: Customer) => ({
 export function createCart(transport: Transport, sessions: SessionStore): { api: CartApi; tasks: CartTasks } {
   let pendingRead: CartResult | null = null
 
-  /** Adds the revision. The session rotates it if the items differ from the last known ones. */
+  /** Adds the revision. The session rotates it if the items or coupons differ. */
   async function adopt(contents: Contents): CartResult {
     const session = await sessions.read()
     if (!session.ok) return session
     if (!session.value) return fail('session', 'session-replaced')
-    const observed = await sessions.observeItems(session.value.id, fingerprint(contents.items))
+    const observed = await sessions.observeContents(session.value.id, fingerprint(contents))
     return observed.ok ? ok({ revision: observed.value.cartRevision, ...contents }) : observed
   }
 
@@ -162,11 +175,11 @@ export function createCart(transport: Transport, sessions: SessionStore): { api:
     return { ok: false, error: cart.ok ? { ...error, cart: cart.value } : error }
   }
 
-  async function send(requests: Requests, path: string, body: unknown, changesItems: boolean): CartResult {
+  async function send(requests: Requests, path: string, body: unknown, changesContents: boolean): CartResult {
     const session = await sessions.read()
     if (!session.ok) return { ok: false, error: { ...session.error, delivery: 'not-sent' } }
     if (session.value?.attempt) return attemptOpen()
-    if (changesItems && session.value) {
+    if (changesContents && session.value) {
       const rotated = await sessions.rotateCart(session.value.id)
       if (!rotated.ok) return { ok: false, error: { ...rotated.error, delivery: 'not-sent' } }
       // Another tab can start its checkout after the first look.
@@ -192,8 +205,8 @@ export function createCart(transport: Transport, sessions: SessionStore): { api:
     return transport.run(task)
   }
 
-  const post = (path: string, body: unknown, changesItems = false) =>
-    change((requests) => send(requests, path, body, changesItems))
+  const post = (path: string, body: unknown, changesContents = false) =>
+    change((requests) => send(requests, path, body, changesContents))
 
   /** Refreshes first, so an outdated page cannot overwrite a newer quantity. */
   const changeItem = (key: string, previous: number, path: string, body: unknown, unchanged = false) =>
@@ -234,6 +247,11 @@ export function createCart(transport: Transport, sessions: SessionStore): { api:
 
     customer: (input) => change((requests) => tasks.customer(requests, input)),
 
+    destination({ country, state, postcode, city }) {
+      const address = { country, state, postcode, city }
+      return post('/cart/update-customer', { billing_address: address, shipping_address: address })
+    },
+
     async shipping(packageId, rateId) {
       const result = await post('/cart/select-shipping-rate', { package_id: packageId, rate_id: rateId })
       if (!result.ok) return result
@@ -243,8 +261,8 @@ export function createCart(transport: Transport, sessions: SessionStore): { api:
       return selected ? result : fail('conflict', 'rate-not-selected', { cart: result.value, delivery: 'rejected' })
     },
 
-    applyCoupon: (code) => post('/cart/apply-coupon', { code }),
-    removeCoupon: (code) => post('/cart/remove-coupon', { code }),
+    applyCoupon: (code) => post('/cart/apply-coupon', { code }, true),
+    removeCoupon: (code) => post('/cart/remove-coupon', { code }, true),
   }
   return { api, tasks }
 }

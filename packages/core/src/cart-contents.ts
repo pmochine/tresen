@@ -23,6 +23,16 @@ const id = (value: unknown) => must<string>(typeof value === 'string' && value !
 const flag = (value: unknown) => must<boolean>(typeof value === 'boolean', value)
 const list = (value: unknown) => must<unknown[]>(Array.isArray(value), value)
 const record = (value: unknown) => must<Record<string, unknown>>(isRecord(value), value)
+
+function firstImage(value: unknown): string | null {
+  const images = list(value)
+  if (!images.length) return null
+  const image = record(images[0])
+  const thumbnail = image.thumbnail === undefined ? '' : text(image.thumbnail)
+  const src = image.src === undefined ? '' : text(image.src)
+  return thumbnail || src || null
+}
+
 export const isQuantity = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value > 0
 export const isProductId = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0
@@ -61,7 +71,11 @@ function readContents(body: unknown): Contents {
         key: id(item.key),
         productId: must<number>(isProductId(item.id), item.id),
         name: text(item.name),
+        sku: text(item.sku),
+        image: firstImage(item.images),
         quantity: must<number>(isQuantity(item.quantity), item.quantity),
+        subtotal: amount(item.totals, 'line_subtotal', 'line_subtotal_tax'),
+        price: money(item.prices, 'price'),
         total: amount(item.totals, 'line_total', 'line_total_tax'),
       }
     }),

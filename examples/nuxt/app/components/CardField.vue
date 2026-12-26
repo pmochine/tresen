@@ -1,7 +1,7 @@
 <script setup lang="ts">
 const container = useTemplateRef<HTMLElement>('container')
-const { status, message, payment } = useTresenCard(container, { hidePostalCode: true, disableLink: true })
-defineExpose({ payment, status })
+const { status, message, complete, payment } = useTresenCard(container, { element: { hidePostalCode: true } })
+defineExpose({ payment, complete })
 
 const TEST_CARDS = [
   ['4242 4242 4242 4242', 'Payment works'],

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { CheckoutInput, Outcome, Result } from '@tresen/core'
+import type { Outcome, Result } from '@tresen/core'
 import { bankTransfer } from '@tresen/core/bacs'
 import { payPal } from '@tresen/core/paypal'
 
@@ -37,8 +37,8 @@ async function settle(result: Result<Outcome | null>) {
   else if (result.ok && result.value && PLACED.has(result.value.state)) await navigateTo('/checkout/complete')
 }
 
-async function payWithWallet(approval: Pick<CheckoutInput, 'payment' | 'reviewed'>) {
-  const result = await submit({ customer: customer(), ...approval })
+const payWithWallet: Parameters<typeof useTresenWallet>[1] = async ({ customer: walletCustomer, payment, reviewed }) => {
+  const result = await submit({ customer: walletCustomer ?? customer(), payment, reviewed })
   await settle(result)
   return result
 }
@@ -73,6 +73,8 @@ onMounted(async () => {
 
   <p v-else-if="!cart?.items.length && !progress">The cart is empty. <NuxtLink to="/">Go to the products</NuxtLink></p>
 
+  <WalletButtons v-if="cart?.items.length && !unfinished && !addressSaved" express :approve="payWithWallet" :inert="progress !== ''" />
+
   <form v-show="cart?.items.length && !unfinished" :inert="progress !== ''" @submit.prevent="addressSaved ? order() : saveAddress()">
     <fieldset @input="addressSaved = false">
       <legend>1. Address</legend>
@@ -105,7 +107,7 @@ onMounted(async () => {
       </fieldset>
 
       <p class="total">Total <strong data-test="total">{{ formatMoney(cart.total) }}</strong></p>
-      <button class="pay" :disabled="pending || (method === 'stripe' && card?.status !== 'ready')">Order and pay</button>
+      <button class="pay" :disabled="pending || (method === 'stripe' && !card?.complete)">Order and pay</button>
     </template>
   </form>
 </template>

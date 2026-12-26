@@ -1,6 +1,10 @@
 import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
+import * as Vue from 'vue'
+import { compileTemplate, parse } from 'vue/compiler-sfc'
+import { renderToString } from 'vue/server-renderer'
 
 it.each(['http', 'https'])('sets the example origin and return URL before starting the %s shop', (scheme) => {
   const script = fileURLToPath(new URL('../../../examples/nuxt/start.sh', import.meta.url))
@@ -19,4 +23,34 @@ it.each(['http', 'https'])('sets the example origin and return URL before starti
   const origin = `${scheme}://localhost:3000`
   expect(config).toContain(`define('TRESEN_ORIGINS', ['${origin}'])`)
   expect(config).toContain(`define('TRESEN_RETURN_URL', '${origin}/checkout/complete')`)
+})
+
+it('shows only the express wallet before address entry and only the regular wallet afterwards', async () => {
+  const file = new URL('../../../examples/nuxt/app/pages/checkout/index.vue', import.meta.url)
+  const { descriptor } = parse(readFileSync(file, 'utf8'))
+  const compiled = compileTemplate({
+    source: descriptor.template!.content, filename: 'index.vue', id: 'checkout', compilerOptions: { mode: 'function' },
+  })
+  expect(compiled.errors).toEqual([])
+  const render = new Function('Vue', compiled.code)(Vue)
+  const WalletButtons = Vue.defineComponent({
+    props: { express: Boolean },
+    setup: (props) => () => Vue.h('div', { 'data-wallet': props.express ? 'express' : 'regular' }),
+  })
+  const page = (addressSaved: boolean) => renderToString(Vue.h({
+    render,
+    components: { WalletButtons, NuxtLink: () => Vue.h('a'), CardField: () => Vue.h('div') },
+    setup: () => ({
+      addressSaved, form: {}, progress: '', problem: '', unfinished: false, pending: false, cartError: null,
+      method: 'bacs', formatMoney: () => '',
+      cart: { items: [{}], needsShipping: true, rates: [], gateways: [] },
+    }),
+  }))
+
+  const before = await page(false)
+  expect(before).toMatch(/data-wallet="express"[^]*<form/)
+  expect(before).not.toContain('data-wallet="regular"')
+  const after = await page(true)
+  expect(after).toMatch(/<form[^]*data-wallet="regular"/)
+  expect(after).not.toContain('data-wallet="express"')
 })

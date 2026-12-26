@@ -1,5 +1,5 @@
 export type {
-  Address, Amount, Cart, CartApi, CartItem, Customer, ShippingRate,
+  Address, Amount, Cart, CartApi, CartItem, Customer, Destination, ShippingRate,
 } from './cart.ts'
 export type {
   CheckoutApi, CheckoutInput, CheckoutState, PaymentAction, PaymentAdapter, PaymentData,

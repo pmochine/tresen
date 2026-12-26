@@ -1,25 +1,62 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import plugin from '../../packages/wp/package.json' with { type: 'json' }
 import { bankTransfer } from '../../packages/core/src/payments/bacs.ts'
-import { control, filled, fixture, fixtureState, isCheckout, ORIGIN, SHOP, value } from './shop.ts'
+import { control, filled, fixture, fixtureState, isCheckout, ORIGIN, SHOP, value, visitor } from './shop.ts'
 
 beforeEach(async () => { await control({ fault: '' }) })
 
 describe('cart', () => {
   it('handles items, coupons and shipping rates', async () => {
-    const { cart, reviewed } = await filled()
+    const { cart, reviewed, open } = await filled()
     expect(reviewed).toMatchObject({ needsShipping: true, needsPayment: true, gateways: expect.arrayContaining(['bacs', 'stripe']), issues: [], total: { amount: 2975, currency: 'EUR', minorUnit: 2 } })
     expect(reviewed.rates).toHaveLength(2)
 
     const other = reviewed.rates.find((rate) => !rate.selected)!
     expect(value(await cart.shipping(other.packageId, other.id)).total.amount).toBe(3808)
-    expect(value(await cart.applyCoupon('spring'))).toMatchObject({ coupons: ['spring'], total: { amount: 3570 } })
-    expect(value(await cart.removeCoupon('spring')).coupons).toEqual([])
+    const tab = open()
+    const applied = value(await cart.applyCoupon('spring'))
+    expect(applied).toMatchObject({ coupons: ['spring'], total: { amount: 3570 } })
+    expect(applied.revision).not.toBe(reviewed.revision)
+    expect(value(await tab.cart.get()).revision).toBe(applied.revision)
+    const removed = value(await tab.cart.removeCoupon('spring'))
+    expect(removed.coupons).toEqual([])
+    expect(removed.revision).not.toBe(applied.revision)
+    expect(value(await cart.get()).revision).toBe(removed.revision)
 
     const { key } = reviewed.items[0]!
     expect(value(await cart.update({ key, previous: 2, quantity: 3 })).items[0]?.quantity).toBe(3)
     expect(await cart.update({ key, previous: 2, quantity: 5 })).toMatchObject({ ok: false, error: { code: 'quantity-changed' } })
     expect(value(await cart.remove({ key, previous: 3 })).items).toEqual([])
+  })
+
+  it('exposes the Store API SKU, first image, subtotal and unit price', async () => {
+    const { cart, network } = await filled()
+    let firstImage: { thumbnail: string; src: string } | undefined
+    let unitPrice: string | undefined
+    network.intercept = async (_method, _path, send) => {
+      const response = await send()
+      const { items: [line] } = await response.clone().json()
+      firstImage = line.images[0]
+      unitPrice = line.prices.price
+      return response
+    }
+    const discounted = value(await cart.applyCoupon('spring'))
+    expect(discounted.items[0]).toMatchObject({
+      sku: '', image: firstImage?.thumbnail || firstImage?.src || null,
+      subtotal: { net: { amount: 2000, currency: 'EUR', minorUnit: 2 }, tax: { amount: 380, currency: 'EUR', minorUnit: 2 } },
+      price: { amount: Number(unitPrice), currency: 'EUR', minorUnit: 2 },
+    })
+    expect(discounted.items[0]!.total.net.amount).toBeLessThan(discounted.items[0]!.subtotal.net.amount)
+  })
+
+  it.each([{ country: 'DE' }, { country: 'DE', postcode: '10115' }])('quotes shipping for the partial destination %j', async (destination) => {
+    const { cart } = visitor()
+    const before = value(await cart.add(fixture.tea, 2))
+    const quoted = value(await cart.destination(destination))
+    expect(quoted.revision).toBe(before.revision)
+    expect(quoted.packages).toHaveLength(1)
+    expect(quoted.rates).toHaveLength(2)
+    expect(quoted.rates.some((rate) => rate.selected)).toBe(true)
   })
 
   it('keeps the carts of two guests apart', async () => {
@@ -30,6 +67,18 @@ describe('cart', () => {
 })
 
 describe('bank transfer', () => {
+  it('submits the full customer after reviewing a destination quote', async () => {
+    const { cart, checkout } = visitor()
+    const destination = { country: 'DE', postcode: '10115' }
+    const shipping = { ...destination, firstName: 'A', lastName: 'B', address1: 'Street 1', city: 'Town' }
+    const customer = { billing: { ...shipping, email: 'test@example.com' }, shipping }
+    value(await cart.add(fixture.tea, 2))
+    const reviewed = value(await cart.destination(destination))
+    expect(value(await checkout.submit({ customer, reviewed, payment: bankTransfer() }))).toMatchObject({
+      state: 'awaiting-transfer', total: reviewed.total,
+    })
+  })
+
   it('places one order, verifies it and empties the cart', async () => {
     const before = await control()
     const { submit, reviewed, cart, checkout, storage } = await filled()

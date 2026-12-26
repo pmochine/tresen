@@ -77,6 +77,7 @@ export function createState(browser: Browser | null) {
       update: (...input: Parameters<CartApi['update']>) => track((api) => api.update(...input)),
       remove: (...input: Parameters<CartApi['remove']>) => track((api) => api.remove(...input)),
       customer: (...input: Parameters<CartApi['customer']>) => track((api) => api.customer(...input)),
+      destination: (...input: Parameters<CartApi['destination']>) => track((api) => api.destination(...input)),
       shipping: (...input: Parameters<CartApi['shipping']>) => track((api) => api.shipping(...input)),
       applyCoupon: (...input: Parameters<CartApi['applyCoupon']>) => track((api) => api.applyCoupon(...input)),
       removeCoupon: (...input: Parameters<CartApi['removeCoupon']>) => track((api) => api.removeCoupon(...input)),

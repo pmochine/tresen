@@ -1,28 +1,37 @@
-import type { Stripe, StripeCardElement, StripeCardElementOptions } from '@stripe/stripe-js'
+import type { Stripe, StripeCardElement, StripeCardElementOptions, StripeElementLocale } from '@stripe/stripe-js'
 import type { PaymentAdapter } from '@tresen/core'
 import { stripeCard } from '@tresen/core/stripe'
 import { useRuntimeConfig } from 'nuxt/app'
-import { onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
+import { onBeforeUnmount, onMounted, readonly, ref, watch, type Ref } from 'vue'
 import { openStripe, PATIENCE_MS } from './stripe.ts'
 
 export type CardStatus = 'loading' | 'ready' | 'failed'
+
+export interface CardOptions {
+  locale?: StripeElementLocale
+  element?: StripeCardElementOptions
+}
 
 /**
  * Shows the card field of Stripe in `container`. If Stripe loads too slowly, the status is `failed`
  * first, and it still becomes `ready` when Stripe arrives.
  */
-export function useTresenCard(container: Readonly<Ref<HTMLElement | null>>, options: StripeCardElementOptions = {}) {
+export function useTresenCard(container: Readonly<Ref<HTMLElement | null>>, { locale, element }: CardOptions = {}) {
   const { stripeKey } = useRuntimeConfig().public.tresen as { stripeKey: string }
   const status = ref<CardStatus>('loading')
   const message = ref('')
+  const complete = ref(false)
   let stripe: Stripe | null = null
   let card: StripeCardElement | null = null
   let timer: ReturnType<typeof setTimeout> | undefined
   let gone = false
+  let mounted = false
 
-  function mount(element: HTMLElement | null): void {
+  function mount(target: HTMLElement | null): void {
     if (!card) return
-    if (element) card.mount(element)
+    complete.value = false
+    mounted = target !== null
+    if (target) card.mount(target)
     else card.unmount()
   }
 
@@ -31,12 +40,15 @@ export function useTresenCard(container: Readonly<Ref<HTMLElement | null>>, opti
     try {
       stripe = await openStripe(stripeKey)
       if (gone || !stripe) return
-      card = stripe.elements().create('card', options)
+      card = stripe.elements(locale === undefined ? undefined : { locale }).create('card', { ...element, disableLink: true })
       card.on('ready', () => {
         clearTimeout(timer)
         status.value = 'ready'
       })
-      card.on('change', (event) => { message.value = event.error?.message ?? '' })
+      card.on('change', (event) => {
+        message.value = event.error?.message ?? ''
+        complete.value = mounted && event.complete && !event.empty
+      })
       mount(container.value)
     } catch (error) {
       clearTimeout(timer)
@@ -49,6 +61,8 @@ export function useTresenCard(container: Readonly<Ref<HTMLElement | null>>, opti
   watch(container, mount, { flush: 'post' })
   onBeforeUnmount(() => {
     gone = true
+    mounted = false
+    complete.value = false
     clearTimeout(timer)
     card?.destroy()
     card = null
@@ -72,5 +86,5 @@ export function useTresenCard(container: Readonly<Ref<HTMLElement | null>>, opti
     })
   }
 
-  return { status, message, payment }
+  return { status, message, complete: readonly(complete), payment }
 }

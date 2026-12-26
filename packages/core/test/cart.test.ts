@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Cart, Customer } from '../src/cart.ts'
+import type { Cart, CartApi, Customer } from '../src/cart.ts'
 import { parseContents } from '../src/cart-contents.ts'
 import { createClient } from '../src/client.ts'
 import type { Result } from '../src/errors.ts'
@@ -11,7 +11,9 @@ const currency = { currency_code: 'EUR', currency_minor_unit: 2 }
 function cartBody(items: Record<string, number> = {}, overrides: Record<string, unknown> = {}) {
   return {
     items: Object.entries(items).map(([key, quantity]) => ({
-      key, id: 7, name: 'Tea', quantity, totals: { ...currency, line_total: '1000', line_total_tax: '190' },
+      key, id: 7, name: 'Tea', sku: 'tea', images: [{ thumbnail: 'thumb.png', src: 'large.png' }], quantity,
+      prices: { ...currency, price: '595' },
+      totals: { ...currency, line_subtotal: '1100', line_subtotal_tax: '209', line_total: '1000', line_total_tax: '190' },
     })),
     coupons: [{ code: 'spring' }],
     shipping_rates: [{ package_id: 0, shipping_rates: [
@@ -32,9 +34,12 @@ type Handler = (call: Call) => Response | Promise<Response>
 const json = (body: unknown, status = 200, token?: string) =>
   new Response(JSON.stringify(body), { status, headers: token ? { 'Cart-Token': token } : {} })
 
-const session: Session = { id: 's', token: cartToken('t_1'), revision: 'r', cartRevision: 'c0', cartItems: '[["a",2]]' }
+const session: Session = {
+  id: 's', token: cartToken('t_1'), revision: 'r', cartRevision: 'c0',
+  cartContents: '{"items":[["a",2]],"coupons":["spring"]}',
+}
 
-function setup(handlers: Handler[], stored: Session | null = session, storage: SessionStorage = createMemoryStorage(stored)) {
+function setup(handlers: Handler[], stored: Session | null = session, storage: SessionStorage = createMemoryStorage(stored), prefix = 'id') {
   const calls: Call[] = []
   let id = 0
   const fetch = (async (input: string, init: RequestInit) => {
@@ -47,7 +52,7 @@ function setup(handlers: Handler[], stored: Session | null = session, storage: S
     if (!handler) throw new Error('unexpected request')
     return handler(call)
   }) as typeof globalThis.fetch
-  const { cart } = createClient({ storeApi: new URL('https://shop.example'), verificationApi: new URL('https://shop.example/tresen/v1'), fetch, session: storage, randomId: () => `id-${++id}` })
+  const { cart } = createClient({ storeApi: new URL('https://shop.example'), verificationApi: new URL('https://shop.example/tresen/v1'), fetch, session: storage, randomId: () => `${prefix}-${++id}` })
   return { cart, calls, storage }
 }
 
@@ -63,7 +68,8 @@ const eur = (amount: number) => ({ amount, currency: 'EUR', minorUnit: 2 })
 describe('parseContents', () => {
   it('returns a complete summary with net amounts and tax', () => {
     expect(parseContents(cartBody({ a: 2 }))).toEqual({ ok: true, value: {
-      items: [{ key: 'a', productId: 7, name: 'Tea', quantity: 2, total: { net: eur(1000), tax: eur(190) } }],
+      items: [{ key: 'a', productId: 7, name: 'Tea', sku: 'tea', image: 'thumb.png', quantity: 2, price: eur(595),
+        subtotal: { net: eur(1100), tax: eur(209) }, total: { net: eur(1000), tax: eur(190) } }],
       coupons: ['spring'],
       packages: [0],
       rates: [{ packageId: 0, id: 'flat_rate:1', name: 'Parcel', selected: true, cost: { net: eur(500), tax: eur(95) } }],
@@ -72,6 +78,16 @@ describe('parseContents', () => {
       fees: { net: eur(-50), tax: eur(-9) }, shipping: { net: eur(500), tax: eur(95) },
       tax: eur(257), total: eur(1607),
     } })
+  })
+
+  it.each([
+    [[], null],
+    [[{ thumbnail: '', src: 'large.png' }], 'large.png'],
+    [[{ src: '<image>' }, { thumbnail: 'other.png' }], '<image>'],
+  ])('reads an empty SKU and picks the first image as plain text (%j)', (images, image) => {
+    const [item] = cartBody({ a: 2 }).items
+    expect(parseContents(cartBody({}, { items: [{ ...item, sku: '', images }] })))
+      .toMatchObject({ ok: true, value: { items: [{ sku: '', image }] } })
   })
 
   it('separates unknown shipping from free shipping', () => {
@@ -110,7 +126,7 @@ describe('parseContents', () => {
     expect(parseContents({ ...body, items: [[], ...body.items] })).toMatchObject({ ok: true, value: { items: [{ key: 'a' }] } })
   })
 
-  const item = { key: 'a', id: 7, name: 'Tea', quantity: 1, totals: { ...currency, line_total: '1', line_total_tax: '0' } }
+  const item = cartBody({ a: 1 }).items[0]!
   it.each([
     ['no object', null],
     ['no items', cartBody({}, { items: undefined })],
@@ -118,6 +134,14 @@ describe('parseContents', () => {
     ['a text quantity', cartBody({}, { items: [{ ...item, quantity: '1' }] })],
     ['a mixed currency', cartBody({}, { items: [{ ...item, totals: { ...item.totals, currency_code: 'CHF' } }] })],
     ['a mixed precision', cartBody({}, { items: [{ ...item, totals: { ...item.totals, currency_minor_unit: 0 } }] })],
+    ['a missing SKU', cartBody({}, { items: [{ ...item, sku: undefined }] })],
+    ['a missing images array', cartBody({}, { items: [{ ...item, images: undefined }] })],
+    ['a non-text image', cartBody({}, { items: [{ ...item, images: [{ src: 2 }] }] })],
+    ['a missing line subtotal', cartBody({}, { items: [{ ...item, totals: { ...item.totals, line_subtotal: undefined } }] })],
+    ['a malformed subtotal tax', cartBody({}, { items: [{ ...item, totals: { ...item.totals, line_subtotal_tax: '0.5' } }] })],
+    ['an unsafe unit price', cartBody({}, { items: [{ ...item, prices: { ...item.prices, price: '9007199254740992' } }] })],
+    ['a differently denominated unit price', cartBody({}, { items: [{ ...item, prices: { ...item.prices, currency_code: 'CHF' } }] })],
+    ['a unit price with different precision', cartBody({}, { items: [{ ...item, prices: { ...item.prices, currency_minor_unit: 0 } }] })],
     ['a missing total', cartBody({}, { totals: { ...cartBody().totals, total_price: undefined } })],
     ['a negative total', cartBody({}, { totals: { ...cartBody().totals, total_price: '-1' } })],
     ['a missing shipping total', cartBody({}, { totals: { ...cartBody().totals, total_shipping: undefined } })],
@@ -127,12 +151,12 @@ describe('parseContents', () => {
   })
 })
 
-describe('requests', () => {
-  const customer: Customer = {
-    billing: { firstName: 'A', lastName: 'B', address1: 'Street 1', city: 'Town', postcode: '12345', country: 'DE', email: 'a@example.com' },
-    shipping: { firstName: 'C', lastName: 'D', address1: 'Street 2', address2: 'Door', company: 'E', city: 'Town', postcode: '12345', country: 'DE', state: 'BE', phone: '1' },
-  }
+const customer: Customer = {
+  billing: { firstName: 'A', lastName: 'B', address1: 'Street 1', city: 'Town', postcode: '12345', country: 'DE', email: 'a@example.com' },
+  shipping: { firstName: 'C', lastName: 'D', address1: 'Street 2', address2: 'Door', company: 'E', city: 'Town', postcode: '12345', country: 'DE', state: 'BE', phone: '1' },
+}
 
+describe('requests', () => {
   it.each([
     ['add-item', (c) => c.add(7, 2), { id: 7, quantity: 2 }],
     ['select-shipping-rate', (c) => c.shipping(0, 'flat_rate:1'), { package_id: 0, rate_id: 'flat_rate:1' }],
@@ -149,6 +173,17 @@ describe('requests', () => {
       expect(calls).toMatchObject([{ method: 'POST', path: `/cart/${path}`, body }])
     },
   )
+
+  it.each([
+    { country: 'DE' },
+    { country: 'DE', postcode: '12345' },
+    { country: 'DE', postcode: '12345', city: 'Town', state: 'BE' },
+  ])('sends only the destination fields supplied (%j)', async (address) => {
+    const { cart, calls } = setup([() => json(cartBody({ a: 2 }))])
+    expect(value(await cart.destination(address)).revision).toBe('c0')
+    expect(calls).toMatchObject([{ method: 'POST', path: '/cart/update-customer' }])
+    expect(calls[0]?.body).toEqual({ billing_address: address, shipping_address: address })
+  })
 
   it.each([
     [(c) => c.add(0, 1), 'invalid-product'], [(c) => c.add(1.5, 1), 'invalid-product'],
@@ -181,15 +216,16 @@ describe('reads', () => {
 })
 
 describe('revision', () => {
-  it('stays the same while the items stay the same', async () => {
-    const { cart } = setup([() => json(cartBody({ a: 2 })), () => json(cartBody({ a: 2 })), () => json(cartBody({ a: 2 }))])
+  it('stays the same while the contents stay the same', async () => {
+    const { cart, storage } = setup([() => json(cartBody({ a: 2 })), () => json(cartBody({ a: 2 }))])
     expect(value(await cart.get()).revision).toBe('c0')
-    expect(value(await cart.applyCoupon('x')).revision).toBe('c0')
     expect(value(await cart.get()).revision).toBe('c0')
+    expect(await storage.read()).toEqual(session)
   })
 
-  it('ignores the order of the items', async () => {
-    const { cart } = setup([() => json(cartBody({ b: 1, a: 2 }))], { ...session, cartItems: '[["a",2],["b",1]]' })
+  it('ignores the order of items and coupons', async () => {
+    const { cart } = setup([() => json(cartBody({ b: 1, a: 2 }, { coupons: [{ code: 'spring' }, { code: 'extra' }] }))],
+      { ...session, cartContents: '{"items":[["a",2],["b",1]],"coupons":["extra","spring"]}' })
     expect(value(await cart.get()).revision).toBe('c0')
   })
 
@@ -198,10 +234,14 @@ describe('revision', () => {
     expect(value(await cart.get()).revision).not.toBe('c0')
   })
 
-  it('changes before the request, even if its fate stays unknown', async () => {
+  it.each([
+    (cart: CartApi) => cart.add(7, 1),
+    (cart: CartApi) => cart.applyCoupon('extra'),
+    (cart: CartApi) => cart.removeCoupon('spring'),
+  ])('changes before a mutation, even if its fate stays unknown (%#)', async (change) => {
     let during: Session | null = null
     const { cart, storage } = setup([async () => { during = await storage.read(); throw new TypeError('offline') }])
-    expect(await cart.add(7, 1)).toMatchObject({ ok: false, error: { kind: 'transport', delivery: 'unknown' } })
+    expect(await change(cart)).toMatchObject({ ok: false, error: { kind: 'transport', delivery: 'unknown' } })
     expect(during).not.toMatchObject({ cartRevision: 'c0' })
   })
 
@@ -240,6 +280,31 @@ describe('revision', () => {
     const changed = value(await second.cart.add(7, 1)).revision
     expect(changed).not.toBe(before)
     expect(value(await first.cart.get()).revision).toBe(changed)
+  })
+
+  it('shares coupon additions and removals between tabs without rotating on refresh', async () => {
+    const storage = createMemoryStorage(session)
+    const added = () => json(cartBody({ a: 2 }, { coupons: [{ code: 'spring' }, { code: 'extra' }] }))
+    const removed = () => json(cartBody({ a: 2 }))
+    const first = setup([added, removed, removed], null, storage)
+    const second = setup([added, removed, removed], null, storage, 'other')
+
+    const applied = value(await second.cart.applyCoupon('extra'))
+    expect(applied.revision).not.toBe('c0')
+    expect(value(await first.cart.get())).toMatchObject({ revision: applied.revision, coupons: ['spring', 'extra'] })
+
+    const without = value(await first.cart.removeCoupon('extra'))
+    expect(without.revision).not.toBe(applied.revision)
+    expect(value(await second.cart.get())).toMatchObject({ revision: without.revision, coupons: ['spring'] })
+    expect(value(await first.cart.get()).revision).toBe(without.revision)
+    expect(value(await second.cart.get()).revision).toBe(without.revision)
+  })
+
+  it.each(['applyCoupon', 'removeCoupon'] as const)('observes an external %s without an item change', async (action) => {
+    const withCoupon = [{ code: 'spring' }]
+    const stored = action === 'applyCoupon' ? { ...session, cartContents: '{"items":[["a",2]],"coupons":[]}' } : session
+    const { cart } = setup([() => json(cartBody({ a: 2 }, { coupons: action === 'applyCoupon' ? withCoupon : [] }))], stored)
+    expect(value(await cart.get()).revision).not.toBe('c0')
   })
 
   it('changes when an item is removed and added again', async () => {
@@ -289,7 +354,7 @@ describe('conflicts', () => {
     const { cart, storage } = setup([() => json({ code: 'sold-out', message: 'x', data: { cart: cartBody({ a: 1 }) } }, 409)])
     const result = await cart.add(7, 1)
     expect(result).toMatchObject({ ok: false, error: { kind: 'conflict', code: 'sold-out', delivery: 'rejected', cart: { items: [{ quantity: 1 }] } } })
-    expect(await storage.read()).toMatchObject({ cartItems: '[["a",1]]' })
+    expect(await storage.read()).toMatchObject({ cartContents: '{"items":[["a",1]],"coupons":["spring"]}' })
   })
 
   it('ignores a malformed cart in a 409', async () => {
@@ -365,14 +430,18 @@ describe('expired cart', () => {
   it('sends no change while a payment attempt is open', async () => {
     const locked = { ...session, attempt }
     const { cart, calls, storage } = setup([], locked)
-    for (const change of [cart.add(7, 1), cart.applyCoupon('spring'), cart.shipping(0, 'flat_rate:1')]) {
+    for (const change of [cart.add(7, 1), cart.applyCoupon('spring'), cart.shipping(0, 'flat_rate:1'), cart.destination({ country: 'DE' })]) {
       expect(await change).toMatchObject({ ok: false, error: { kind: 'busy', code: 'attempt-open', delivery: 'not-sent' } })
     }
     expect(calls).toHaveLength(0)
     expect(await storage.read()).toEqual(locked)
   })
 
-  it('sends no change if another tab starts its checkout at the last moment', async () => {
+  it.each([
+    [(cart: CartApi) => cart.add(7, 1), 'attempt-open'],
+    [(cart: CartApi) => cart.customer(customer), 'session-replaced'],
+    [(cart: CartApi) => cart.destination({ country: 'DE' }), 'session-replaced'],
+  ] as const)('sends no change if another tab starts its checkout at the last moment (%#)', async (change, code) => {
     const storage = createMemoryStorage(session)
     const read = storage.read
     let reads = 0
@@ -382,7 +451,7 @@ describe('expired cart', () => {
       return ++reads > 1 && current ? { ...current, attempt } : current
     }
     const { cart, calls } = setup([], session, storage)
-    expect(await cart.add(7, 1)).toMatchObject({ ok: false, error: { code: 'attempt-open' } })
+    expect(await change(cart)).toMatchObject({ ok: false, error: { code } })
     expect(calls).toHaveLength(0)
   })
 })

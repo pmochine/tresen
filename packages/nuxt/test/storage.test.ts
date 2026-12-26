@@ -1,4 +1,5 @@
 import type { Session } from '@tresen/core'
+import { createClient } from '@tresen/core'
 import { describe, expect, it, vi } from 'vitest'
 import { createBrowserStorage, fingerprint, parseSession, SESSION_KEY } from '../src/runtime/storage.ts'
 
@@ -36,11 +37,37 @@ describe('browser storage', () => {
   it('does not treat a damaged session as an empty one', async () => {
     const { area, locks, entries } = browser()
     const storage = createBrowserStorage(area, locks, vi.fn())
-    for (const text of ['{', 'null', '{"id":"s"}']) {
+    const fetch = vi.fn<typeof globalThis.fetch>()
+    const { cart, checkout } = createClient({
+      storeApi: new URL('https://example.test/store'), verificationApi: new URL('https://example.test/tresen'),
+      fetch, session: storage, randomId: () => 'id',
+    })
+    for (const text of [
+      '{', 'null', '{"id":"s"}', JSON.stringify({ ...session('1'), attempt: {} }),
+      JSON.stringify({ ...session('1'), attempt: null }), JSON.stringify({ ...session('1'), cartContents: [] }),
+      JSON.stringify({ ...session('1'), attempt: { id: 'a', revision: 'c', gateway: '', ref: {} } }),
+    ]) {
       entries.set(SESSION_KEY, text)
       await expect(storage.read()).rejects.toThrow()
       await expect(storage.compareAndSet(null, session('1'))).rejects.toThrow()
+      for (const result of [await cart.get(), await cart.add(7, 1), await checkout.recover(), await checkout.cancel()]) {
+        expect(result).toMatchObject({ ok: false, error: { kind: 'session', code: 'session-damaged' } })
+      }
+      expect(entries.get(SESSION_KEY)).toBe(text)
     }
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('distinguishes blocked storage from damaged data', async () => {
+    const { area, locks } = browser()
+    const fetch = vi.fn<typeof globalThis.fetch>()
+    const { cart } = createClient({
+      storeApi: new URL('https://example.test/store'), verificationApi: new URL('https://example.test/tresen'),
+      fetch, randomId: () => 'id',
+      session: createBrowserStorage({ ...area, getItem: () => { throw new Error('blocked') } }, locks, vi.fn()),
+    })
+    expect(await cart.get()).toMatchObject({ ok: false, error: { code: 'storage-unavailable' } })
+    expect(fetch).not.toHaveBeenCalled()
   })
 
   it('reports the order of an attempt only after it is stored', async () => {

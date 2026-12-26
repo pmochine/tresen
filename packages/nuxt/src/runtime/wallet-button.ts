@@ -2,7 +2,7 @@ import type {
   ChangeResolveDetails, ExpressCheckoutAddress, ShippingRate, StripeExpressCheckoutElementShippingAddressChangeEvent as ShippingAddressChange, Stripe, StripeElementLocale,
   StripeExpressCheckoutElementOptions,
 } from '@stripe/stripe-js'
-import type { Address, Cart, CheckoutInput, Customer, Destination, Money, Outcome, Result } from '@tresen/core'
+import type { Address, Cart, CartApi, CheckoutInput, Customer, Destination, Money, Outcome, Result, TresenError } from '@tresen/core'
 import { stripeCard } from '@tresen/core/stripe'
 
 /** The payment, reviewed cart and, in express mode, the wallet's customer details. */
@@ -27,6 +27,7 @@ export interface WalletButtonOptions {
   element?: StripeExpressCheckoutElementOptions
   express?: {
     countries?: string[]
+    customer: CartApi['customer']
     destination(input: Destination): Promise<Result<Cart>>
     choose(packageId: number | string, rateId: string): Promise<Result<Cart>>
   }
@@ -59,19 +60,27 @@ function shippingRates(cart: Cart): ShippingRate[] | null {
   return rates
 }
 
-function addressFromWallet(name: string | undefined, address: ExpressCheckoutAddress | undefined, refusedStates: ReadonlySet<string>): Address | null {
+function addressFromWallet(name: string | undefined, address: ExpressCheckoutAddress | undefined, refusedStates?: ReadonlySet<string>): Address | null {
   const address1 = address?.line1?.trim()
-  const city = address?.city?.trim()
-  const postcode = address?.postal_code?.trim()
   const country = address?.country?.trim()
-  if (!address1 || !city || !postcode || !country) return null
   const names = (name ?? '').trim().split(/\s+/)
-  const lastName = names.length > 1 ? names.pop()! : ''
+  if (!address1 || !country || names.length < 2) return null
+  const lastName = names.pop()!
   return {
-    firstName: names.join(' '), lastName, address1, city, postcode, country,
+    firstName: names.join(' '), lastName, address1, country,
+    city: address?.city?.trim() ?? '', postcode: address?.postal_code?.trim() ?? '',
     ...(address?.line2 && { address2: address.line2 }),
-    ...(address?.state && !refusedStates.has(country) && { state: address.state }),
+    ...(address?.state && !refusedStates?.has(country) && { state: address.state }),
   }
+}
+
+function failureReason(error: TresenError) {
+  if (error.kind === 'validation') {
+    if (error.fields?.shipping_address !== undefined) return 'invalid_shipping_address'
+    if (error.fields?.billing_address !== undefined) return 'invalid_billing_address'
+    if (error.code === 'woocommerce_rest_invalid_address') return 'invalid_shipping_address'
+  }
+  return 'fail'
 }
 
 interface ShippingChange {
@@ -282,7 +291,7 @@ export function createWalletButton({ stripe, cart, approve, report, locale, elem
       let customer: Customer | null = null
       if (express) {
         const { billingDetails, shippingAddress } = event
-        const billing = addressFromWallet(billingDetails?.name, billingDetails?.address, refusedStates)
+        const billing = addressFromWallet(billingDetails?.name, billingDetails?.address)
         const email = billingDetails?.email?.trim()
         if (!billing || !email) return event.paymentFailed({ reason: 'invalid_billing_address' })
         const shipping = addressFromWallet(shippingAddress?.name, shippingAddress?.address, refusedStates)
@@ -291,6 +300,16 @@ export function createWalletButton({ stripe, cart, approve, report, locale, elem
       }
       let payment: WalletApproval['payment']
       try {
+        if (express && customer) {
+          let saved = await express.customer(customer)
+          if (!saved.ok && saved.error.kind === 'validation' && customer.billing.state && !failed) {
+            const { state: _state, ...billing } = customer.billing
+            customer = { billing, shipping: customer.shipping }
+            saved = await express.customer(customer)
+          }
+          if (!saved.ok) return event.paymentFailed({ reason: failureReason(saved.error) })
+          if (failed) return event.paymentFailed({ reason: 'fail' })
+        }
         const { error: invalid } = await elements.submit()
         const created = invalid ? { error: invalid } : await stripe.createPaymentMethod({ elements })
         if (created.error) return event.paymentFailed({ reason: 'invalid_payment_data' })
@@ -302,7 +321,8 @@ export function createWalletButton({ stripe, cart, approve, report, locale, elem
       if (express && failed) return event.paymentFailed({ reason: 'fail' })
       try {
         const result = await approve({ reviewed: approved, payment, customer })
-        if (!result.ok || result.value.state === 'failed' || result.value.state === 'cancelled') event.paymentFailed({ reason: 'fail' })
+        if (!result.ok) event.paymentFailed({ reason: failureReason(result.error) })
+        else if (result.value.state === 'failed' || result.value.state === 'cancelled') event.paymentFailed({ reason: 'fail' })
       } catch (error) {
         // The payment can be complete, so the wallet must not report a failure.
         console.error(error)

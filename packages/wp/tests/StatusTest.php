@@ -70,6 +70,19 @@ final class StatusTest extends TestCase
         ], $response->data);
     }
 
+    public function test_reports_cancellation_only_for_an_unpaid_order_in_the_trash(): void
+    {
+        define('WC_VERSION', '11.4.1');
+        $order = Fake::$orders[7] = new WC_Order(status: 'trash');
+        $ref = ['id' => $order->get_id(), 'key' => $order->get_order_key()];
+        self::assertSame('cancelled', $this->order($ref)->data['status']);
+        self::assertSame('trash', $order->get_status());
+        Fake::$orders[7] = new WC_Order(status: 'trash', date_paid: new DateTimeImmutable());
+        self::assertSame(503, $this->order($ref)->status);
+        Fake::$orders[7] = new WC_Order(status: 'trash', gateway: 'other');
+        self::assertSame(503, $this->order($ref)->status);
+    }
+
     public function test_answers_every_wrong_reference_alike(): void
     {
         define('WC_VERSION', '11.4.1');

@@ -1,6 +1,7 @@
-import { customerBody, type Cart, type CartTasks, type Customer } from '../cart.ts'
+import { copyCustomer, customerBody, type Cart, type CartTasks, type Customer } from '../cart.ts'
 import { fail, ok, type Result } from '../errors.ts'
 import type { Attempt, OrderRef, SessionStore } from '../session.ts'
+import { within } from '../time.ts'
 import type { Requests, Transport, WriteResult } from '../transport.ts'
 import type { Orders } from './orders.ts'
 import { interpretOrder, isChargeless, isFinal, isUntouched, type Outcome } from './outcome.ts'
@@ -24,7 +25,7 @@ export type PaymentAction =
 export interface PaymentAdapter {
   /** The ID of the payment gateway in WooCommerce. */
   readonly gateway: string
-  /** Runs before the order leaves. It must not call the cart, because the checkout holds the queue. */
+  /** Has up to 120 seconds before the order leaves. It must not call the cart, because checkout holds the queue. */
   prepare(customer: Customer, cart: Cart): Promise<Result<PaymentData>>
   /** Reads the answer of the gateway. Without this method, the checkout only verifies the order. */
   interpret?(result: PaymentResult, orderId: number): PaymentAction
@@ -255,7 +256,8 @@ export function createCheckout(
 
     const { needsPayment } = current.value
     const payment = needsPayment
-      ? await input.payment.prepare(input.customer, current.value).catch(() => fail('gateway', 'payment-preparation-failed'))
+      ? await within(120_000, Promise.resolve().then(() => input.payment.prepare(input.customer, current.value)))
+        .catch(() => fail('gateway', 'payment-preparation-failed'))
       : ok<PaymentData>({ data: [] })
     if (!payment.ok) return { ok: false, error: { ...payment.error, delivery: 'not-sent' } }
 
@@ -331,7 +333,7 @@ export function createCheckout(
     submit: ({ customer, payment, reviewed }) => {
       // The page can change these objects while the checkout runs.
       const input = {
-        customer: structuredClone(customer), payment,
+        customer: copyCustomer(customer), payment,
         reviewed: { revision: reviewed.revision, total: { ...reviewed.total } },
       }
       return exclusive(() => place(input))

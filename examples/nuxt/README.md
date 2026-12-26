@@ -30,4 +30,8 @@ To see Google Pay, run `pnpm example:https`. Then open https://localhost:3000. I
 
 To see PayPal, create a sandbox app at PayPal and put its values into `tests/contract/.env.paypal`. The names are in `.env.example`. Pay with a personal sandbox account of PayPal.
 
+The example decodes server messages before showing them as text. If the saved
+checkout is damaged, it asks the customer to check the payment before starting
+again. See [damaged browser storage](../../packages/nuxt/README.md#damaged-browser-storage).
+
 Never enter a real card.

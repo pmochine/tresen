@@ -19,7 +19,7 @@ export function useTresenWallet(
   options: WalletOptions = {},
 ) {
   const { stripeKey } = useRuntimeConfig().public.tresen as { stripeKey: string }
-  const { cart, pending, destination, shipping } = useTresenCart()
+  const { cart, pending, customer, destination, shipping } = useTresenCart()
   const { open } = useTresenCheckout()
   const status = ref<WalletStatus>('loading')
   let stripe: Awaited<ReturnType<typeof openStripe>> = null
@@ -50,6 +50,7 @@ export function useTresenWallet(
         ...(options.locale && { locale: options.locale }),
         ...(options.express && { express: {
           ...(options.express === true ? {} : options.express),
+          customer,
           destination,
           choose: shipping,
         } }),

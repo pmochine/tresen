@@ -57,9 +57,11 @@ export function createState(browser: Browser | null) {
   async function run<T extends Outcome | null>(task: () => Promise<Result<T>>): Promise<Result<T>> {
     const { storage, orders } = need()
     // Another tab can have placed this order. After this task, the session no longer names it.
-    const before = await storage.read().catch(() => null)
-    if (before?.attempt?.ref) orders.remember(before.attempt.ref)
-    const result = await task()
+    const remember = storage.read().catch(() => null).then((before) => {
+      if (before?.attempt?.ref) orders.remember(before.attempt.ref)
+    })
+    // Let core snapshot the input before the page can change it.
+    const [, result] = await Promise.all([remember, task()])
     // A second click must not replace the result of the first one.
     if (!result.ok && result.error.code === 'checkout-active') return result
     outcome.value = result.ok ? result.value : null
@@ -84,14 +86,7 @@ export function createState(browser: Browser | null) {
     },
     checkout: {
       state, open, outcome, error: checkoutError,
-      submit: ({ customer, payment, reviewed }: CheckoutInput) => {
-        // The page can change these objects while `run` reads the storage. Copies also work for reactive objects.
-        const input = {
-          customer: { billing: { ...customer.billing }, shipping: { ...customer.shipping } }, payment,
-          reviewed: { revision: reviewed.revision, total: { ...reviewed.total } },
-        }
-        return run(() => need().client.checkout.submit(input))
-      },
+      submit: (input: CheckoutInput) => run(() => need().client.checkout.submit(input)),
       recover: () => run(() => need().client.checkout.recover()),
       cancel: () => run(() => need().client.checkout.cancel()),
     },

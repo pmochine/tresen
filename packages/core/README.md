@@ -92,6 +92,11 @@ Make `compareAndSet` atomic across tabs. Only write if the stored revision still
 Call `checkout.recover()` when checkout opens. A successful result with `value: null`
 means there is no open attempt in that session.
 
+If your adapter finds damaged saved data, throw `SessionDamagedError` on read
+or compare-and-set. Core returns `session-damaged`. Keep the saved data until
+the customer or shop checks any open payment. Starting a new session can hide
+an order that is still payable or already paid.
+
 ## Cart items, coupons and shipping
 
 Each cart item includes its `sku`, which can be empty, and `image`, the first image's
@@ -112,12 +117,17 @@ addresses. An open payment attempt blocks this action, just like `cart.customer(
 Use the rates WooCommerce returns. Pass the full billing and shipping details
 to `checkout.submit()`. It sends them to WooCommerce and checks the reviewed
 revision and total again before sending the order.
+You can pass a reactive form directly. `submit()` copies the known address
+fields and the reviewed revision and total when called.
 
 ## Read the result
 
 Check `result.ok` first. On error, use `result.error.code` for your message.
-Treat `serverMessage` as plain text. If the cart or total changed, show the new cart
-and ask for confirmation again. Never replay a checkout POST.
+`serverMessage` can contain HTML entities. Import `decodeHtmlEntities` from
+`@tresen/core` to decode common named entities and numeric references once.
+Core keeps the original message. Show the decoded result as text and never
+render it as HTML. If the cart or total changed, show the new cart and ask for
+confirmation again. Never replay a checkout POST.
 
 **Uncertainty never authorizes another payment.**
 
@@ -138,8 +148,14 @@ A successful call gives you an outcome. Check its `state` before showing a recei
 
 For an open payment, `checkout.cancel()` asks the provider to stop it.
 Check the returned outcome. A cancellation request can still return `paid`.
+For an order in the trash, the plugin checks the provider before reporting
+`cancelled`. A custom order status counts as `paid` only if WooCommerce
+reports a payment date and says no payment is needed.
 Use `checkout.verify(ref)` to check a specific order. Keep the order key private.
 Use the verified total for the receipt. Amounts are integers in minor units.
 
 For other methods, import `payPal` from `@tresen/core/paypal` or `stripeCard` from
 `@tresen/core/stripe`. The Stripe adapter needs Stripe.js and a function that creates a payment method.
+Core gives the adapter's `prepare()` 120 seconds. On timeout it returns
+`payment-preparation-failed`, releases the cart queue and ignores any late
+reply. No order is sent for that attempt.

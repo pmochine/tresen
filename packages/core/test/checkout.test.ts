@@ -225,11 +225,17 @@ describe('submit', () => {
   it('uses the data from the moment of the click', async () => {
     const { checkout, review, server } = setup()
     const input = { customer: structuredClone(customer), payment: bankTransfer(), reviewed: structuredClone(await review()) }
+    input.customer.billing = new Proxy(input.customer.billing, {})
+    input.customer.shipping = new Proxy(input.customer.shipping, {})
+    Object.assign(input.customer.billing, { company: 'Company', address2: 'Suite', state: 'BE', phone: '' })
+    Object.defineProperty(input.customer.billing, 'other', { enumerable: true, get() { throw new Error('Unknown field') } })
     const result = checkout.submit(input)
     input.customer.billing.firstName = 'Changed'
     input.reviewed.total.amount = 1 as Cart['total']['amount']
     expect(await finished(result)).toMatchObject({ ok: true })
-    expect(server.posts[0]).toMatchObject({ billing_address: { first_name: 'A' }, expected_total: '1500' })
+    expect(server.posts[0]).toMatchObject({
+      billing_address: { first_name: 'A', company: 'Company', address_2: 'Suite', state: 'BE', phone: '' }, expected_total: '1500',
+    })
   })
 
   it.each([
@@ -315,6 +321,29 @@ describe('submit', () => {
     const { submit, server, attempt } = setup()
     const broken: PaymentAdapter = { gateway: 'card', prepare: () => Promise.reject(new Error('blocked')) }
     expect(await submit(broken)).toMatchObject({ ok: false, error: { kind: 'gateway', code: 'payment-preparation-failed', delivery: 'not-sent' } })
+    expect(server.posts).toHaveLength(0)
+    expect(await attempt()).toBeUndefined()
+  })
+
+  it('lets the cart continue after two minutes and ignores a late preparation', async () => {
+    const { checkout, review, server, attempt, cart } = setup()
+    let prepared!: (result: Awaited<ReturnType<PaymentAdapter['prepare']>>) => void
+    const prepare = vi.fn(() => new Promise<Awaited<ReturnType<PaymentAdapter['prepare']>>>((resolve) => { prepared = resolve }))
+    const order = checkout.submit({ customer, reviewed: await review(), payment: { ...card, prepare } })
+    const done = vi.fn()
+    void order.then(done)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(prepare).toHaveBeenCalledOnce()
+    const change = cart.add(7, 1)
+    await vi.advanceTimersByTimeAsync(119_999)
+    expect(done).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(done).toHaveBeenCalledWith({ ok: false, error: {
+      kind: 'gateway', code: 'payment-preparation-failed', delivery: 'not-sent',
+    } })
+    expect(await change).toMatchObject({ ok: true })
+    prepared(ok({ data: [] }))
+    await vi.advanceTimersByTimeAsync(0)
     expect(server.posts).toHaveLength(0)
     expect(await attempt()).toBeUndefined()
   })
@@ -567,6 +596,19 @@ describe('recover', () => {
     expect(states.at(-1)).toBe('idle')
   })
 
+  it.each(['recover', 'cancel'] as const)('opens the cart on %s once the provider clears the trashed order', async (action) => {
+    const { checkout, server, attempt, cart } = setup(locked('card', true))
+    server.order = { status: 'cancelled', gateway: 'card', needs_payment: false, has_payment_date: false }
+    server.routes['POST /tresen/order'] = () => failure('tresen_payment_unclear', 503)
+    expect(await finished(checkout[action]())).toMatchObject({ ok: true, value: { state: 'unknown' } })
+    expect(await attempt()).toBeDefined()
+    expect(await cart.add(7, 1)).toMatchObject({ ok: false, error: { code: 'attempt-open' } })
+    delete server.routes['POST /tresen/order']
+    expect(await finished(checkout[action]())).toMatchObject({ ok: true, value: { state: 'cancelled' } })
+    expect(await attempt()).toBeUndefined()
+    expect(await cart.add(7, 1)).toMatchObject({ ok: true })
+  })
+
   it('verifies a known order', async () => {
     const { checkout, storage, server } = setup(locked('bacs', true))
     expect(await finished(checkout.recover())).toMatchObject({ ok: true, value: { state: 'awaiting-transfer' } })
@@ -692,6 +734,9 @@ describe('verify', () => {
     [status('failed', 'card', true), 'failed'], [status('failed', 'card', true, true), 'unknown'],
     [status('cancelled', 'card'), 'cancelled'], [status('cancelled', 'card', false, true), 'unknown'],
     [status('refunded', 'card', false, true), 'refunded'], [status('trash', 'card'), 'unknown'],
+    [status('shipped', 'card', false, true), 'paid'], [status('shipped', 'card', true, true), 'unknown'],
+    [status('shipped', 'card', false, false), 'unknown'], [status('shipped', 'card', true, false), 'unknown'],
+    [status('checkout-draft', 'card', false, true), 'unknown'],
   ])('reads %j as %s', async (order, state) => {
     expect((await read(order)).result).toMatchObject({ ok: true, value: { state, orderId: 42 } })
   })

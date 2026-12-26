@@ -125,6 +125,34 @@ describe('bank transfer', () => {
     expect(value(await submit(result.error.cart))).toMatchObject({ state: 'awaiting-transfer', total: result.error.cart.total })
   })
 
+  it('accepts a known billing state and an address saved without an unknown state', async () => {
+    const { cart, checkout, customer } = await filled()
+    const withState = (state: string) => ({ ...customer, billing: { ...customer.billing, state } })
+    expect(await cart.customer(withState('DE-BE'))).toMatchObject({ ok: true })
+    expect(await cart.customer(withState('BE'))).toMatchObject({
+      ok: false, error: { kind: 'validation', fields: { billing_address: expect.any(String) } },
+    })
+    const reviewed = value(await cart.customer(customer))
+    expect(value(await checkout.submit({ customer, reviewed, payment: bankTransfer() })).state).toBe('awaiting-transfer')
+  })
+
+  it.each([{ country: 'HK', postcode: '' }, { country: 'SG', city: '', postcode: '018956' }])(
+    'lets WooCommerce accept an optional billing address field for $country', async (address) => {
+      const { cart, checkout, customer } = await filled()
+      const billing = { ...customer.billing, ...address }
+      const reviewed = value(await cart.customer({ ...customer, billing }))
+      expect(value(await checkout.submit({ customer: { ...customer, billing }, reviewed, payment: bankTransfer() })).state).toBe('awaiting-transfer')
+    },
+  )
+
+  it.each(['shipping', 'billing'] as const)('reports which address needs a postcode (%s)', async (side) => {
+    const { checkout, customer, reviewed } = await filled()
+    const withoutPostcode = { ...customer, [side]: { ...customer[side], postcode: '' } }
+    expect(await checkout.submit({ customer: withoutPostcode, reviewed, payment: bankTransfer() })).toMatchObject({
+      ok: false, error: { kind: 'validation', fields: { [`${side}_address`]: expect.any(String) } },
+    })
+  })
+
   it('reports that somebody else bought the last piece', async () => {
     const { submit, storage } = await filled(fixture.last, 1)
     await control({ fault: 'sold-meanwhile' })

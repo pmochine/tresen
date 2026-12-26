@@ -19,7 +19,7 @@ const PAYPAL_META = '_tresen_paypal';
 /** The gateway saves its PayPal order here and captures it in the next checkout request. */
 const PAYPAL_GATEWAY_META = '_ppcp_paypal_order_id';
 const UNPAID = ['pending', 'failed', 'checkout-draft'];
-const PAYPAL_UNSETTLED = [...UNPAID, 'cancelled'];
+const PAYPAL_UNSETTLED = [...UNPAID, 'cancelled', 'trash'];
 /** The ID of an attempt has no underscore, so nobody can read these entries through the attempt route. */
 const PAYPAL_TICKET = 'paypal_';
 const PAYPAL_CAPTURE = '~/v2/checkout/orders/([A-Z0-9]+)/(?:capture|authorize)/?(?:\?.*)?$~D';
@@ -202,7 +202,7 @@ function delete_old_ticket(string $id, int $cutoff): void
         return;
     }
     $order = $ticket['order'] === 0 ? null : fresh_order($ticket['order']);
-    if ($order !== null && ($order->has_status(UNPAID) || in_array($ticket['state'], ['asking', 'doubtful'], true)
+    if ($order !== null && ($order->has_status([...UNPAID, 'trash']) || in_array($ticket['state'], ['asking', 'doubtful'], true)
         || ($order->has_status('cancelled') && $ticket['state'] === 'finished'))) {
         return;
     }
@@ -267,7 +267,7 @@ function is_declined(mixed $body): bool
 /** Marks the order as paid if PayPal has the money. A failed order also loses its open approvals. */
 function confirm_paypal(WC_Order $order): bool
 {
-    return with_paypal_order($order, static fn(WC_Order $order): bool => end_tickets($order, $order->has_status(['failed', 'cancelled'])));
+    return with_paypal_order($order, static fn(WC_Order $order): bool => end_tickets($order, $order->has_status(['failed', 'cancelled', 'trash'])));
 }
 
 /** Ends an unfinished payment. The order changes only after nobody can capture money for it. */
@@ -301,7 +301,7 @@ function with_paypal_order(WC_Order $order, callable $task): bool
     }
     $order = fresh_order($order->get_id());
     // If the merchant cancels a paid order, a refund is the task of the merchant.
-    return $order !== null && (!$order->has_status(['pending', 'failed', 'cancelled']) || $order->get_date_paid() !== null || $task($order));
+    return $order !== null && (!$order->has_status(['pending', 'failed', 'cancelled', 'trash']) || $order->get_date_paid() !== null || $task($order));
 }
 
 /** WooCommerce can keep an order in memory, but another request can change it at any time. */
@@ -373,6 +373,9 @@ function settle_ticket(WC_Order $order, string $id): bool
         $paypal = paypal_order($id);
         if ($paypal !== null && has_money($paypal)) {
             $current = fresh_order($order->get_id()) ?? throw new RuntimeException('The order is gone.');
+            if ($current->has_status('trash')) {
+                return false;
+            }
             if ($current->has_status(PAYPAL_UNSETTLED)) {
                 // The gateway compares the amount before it accepts the payment.
                 PPCP::container()->get('wcgateway.order-processor')->process_captured_and_authorized($current, $paypal);

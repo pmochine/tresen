@@ -35,12 +35,14 @@ final class StripeTest extends TestCase
         $this->listed();
         register_stripe();
         register_payments();
+        Tresen\register_status();
         do_action('rest_api_init');
     }
 
     private function call(string $action, string $key = 'wc_order_secret'): WP_REST_Response
     {
-        return Fake::$routes["tresen/v1/order/{$action}"]['callback'](new WP_REST_Request(['id' => 7, 'key' => $key]));
+        $route = $action === 'read' ? 'order' : "order/{$action}";
+        return Fake::$routes["tresen/v1/{$route}"]['callback'](new WP_REST_Request(['id' => 7, 'key' => $key]));
     }
 
     private function stripe(string $status, string $request = 'GET payment_intents/pi_1'): void
@@ -81,6 +83,41 @@ final class StripeTest extends TestCase
         $this->stripe('requires_action');
         $this->stripe('canceled', 'POST payment_intents/pi_1/cancel');
         self::assertSame('cancelled', $this->call('cancel')->data['status']);
+    }
+
+    #[DataProvider('trashRoutes')]
+    public function test_ends_a_trashed_orders_payment_without_restoring_it(string $route): void
+    {
+        Fake::$orders[7]->update_status('trash');
+        $this->stripe('requires_action');
+        WC_Stripe_Order_Helper::$locked = true;
+        self::assertSame(503, $this->call($route)->status);
+        self::assertSame([], WC_Stripe_API::$requests);
+        WC_Stripe_Order_Helper::$locked = false;
+        self::assertSame(503, $this->call($route)->status);
+        $this->stripe('canceled', 'POST payment_intents/pi_1/cancel');
+        self::assertSame('cancelled', $this->call($route)->data['status']);
+        self::assertSame('POST payment_intents/pi_1/cancel', end(WC_Stripe_API::$requests));
+        self::assertSame('trash', Fake::$orders[7]->get_status());
+    }
+
+    #[DataProvider('trashRoutes')]
+    public function test_does_not_restore_or_report_cancellation_if_stripe_has_money(string $route): void
+    {
+        Fake::$orders[7]->update_status('trash');
+        foreach (['succeeded', 'requires_capture'] as $intent) {
+            $this->stripe($intent);
+            self::assertSame(503, $this->call($route)->status);
+            self::assertSame('trash', Fake::$orders[7]->get_status());
+        }
+        self::assertSame(['GET payment_intents/pi_1', 'GET payment_intents/pi_1'], WC_Stripe_API::$requests);
+    }
+
+    public static function trashRoutes(): iterable
+    {
+        yield ['read'];
+        yield ['confirm'];
+        yield ['cancel'];
     }
 
     #[DataProvider('refusals')]

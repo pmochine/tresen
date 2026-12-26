@@ -29,13 +29,15 @@ final class PayPalTest extends TestCase
         Fake::$orders[7] = new WC_Order(status: 'pending', meta: ['_tresen_attempt' => '0f8fad5b-d9cb-469f-a165-70867728950e'], gateway: 'ppcp-gateway');
         register_paypal('https://shop.example/checkout/complete');
         register_payments();
+        Tresen\register_status();
         do_action('rest_api_init');
         issue_ticket(7, self::ID, Fake::$orders[7]->get_meta('_tresen_attempt'));
     }
 
     private function call(string $action): WP_REST_Response
     {
-        return Fake::$routes["tresen/v1/order/{$action}"]['callback'](new WP_REST_Request(['id' => 7, 'key' => 'wc_order_secret']));
+        $route = $action === 'read' ? 'order' : "order/{$action}";
+        return Fake::$routes["tresen/v1/{$route}"]['callback'](new WP_REST_Request(['id' => 7, 'key' => 'wc_order_secret']));
     }
 
     private function capture(string $url = self::CAPTURE): mixed
@@ -51,6 +53,47 @@ final class PayPalTest extends TestCase
     private function age(int $seconds): void
     {
         $GLOBALS['wpdb']->query('UPDATE wp_options SET option_value = ' . (time() - $seconds) . " || '|' || SUBSTR(option_value, INSTR(option_value, '|') + 1)");
+    }
+
+    #[DataProvider('trashRoutes')]
+    public function test_closes_an_unused_approval_without_restoring_the_trashed_order(string $route): void
+    {
+        Fake::$orders[7]->update_status('trash');
+        self::assertSame('cancelled', $this->call($route)->data['status']);
+        self::assertSame('closed', ticket_state(self::ID));
+        self::assertInstanceOf(WP_Error::class, $this->capture());
+        self::assertSame('trash', Fake::$orders[7]->get_status());
+    }
+
+    #[DataProvider('trashRoutes')]
+    public function test_keeps_a_trashed_order_unclear_while_paypal_captures_or_has_money(string $route): void
+    {
+        self::assertFalse($this->capture());
+        Fake::$orders[7]->update_status('trash');
+        self::assertSame(503, $this->call($route)->status);
+        $this->answer(new WP_Error('offline'));
+        $this->age(61);
+        PPCP::$status = PPCP::$capture = 'COMPLETED';
+        self::assertSame(503, $this->call($route)->status);
+        self::assertSame(['read ' . self::ID], PPCP::$calls);
+        self::assertSame('trash', Fake::$orders[7]->get_status());
+    }
+
+    public static function trashRoutes(): iterable
+    {
+        yield ['read'];
+        yield ['confirm'];
+        yield ['cancel'];
+    }
+
+    public function test_keeps_the_ticket_of_a_trashed_order_for_verification(): void
+    {
+        Fake::$orders[7]->update_status('trash');
+        $this->age(61);
+        Tresen\delete_old_ticket(self::ID, time());
+        self::assertSame('started', ticket_state(self::ID));
+        self::assertSame('cancelled', $this->call('read')->data['status']);
+        self::assertSame('closed', ticket_state(self::ID));
     }
 
     public function test_merchant_cancellation_waits_for_every_capture(): void

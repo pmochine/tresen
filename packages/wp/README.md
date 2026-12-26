@@ -67,6 +67,12 @@ Adjust the limits to your traffic. Test with `nginx -t` before you reload nginx.
 
 An origin in `TRESEN_ORIGINS` is also trusted by other parts of WordPress that use `allowed_http_origins`. So list only domains that you control.
 
+For an order in the trash, `/order`, `/order/confirm` and `/order/cancel` use the
+same checks as cancellation to end open Stripe and PayPal payments. The order
+stays in the trash. The routes return `cancelled` when the payment is clear
+and no money was taken. They return `503` if the provider may still take money,
+already has money or cannot give a clear answer.
+
 ## Before you use a payment method
 
 Some plugins run code on the WordPress confirmation page, for example with the `woocommerce_thankyou` hook. Customers of your shop do not see this page, so that code does not run for them. The direct bank transfer shows its bank details there. WooCommerce also sends them by email. If you want them on the confirmation page of your shop, show them there yourself.

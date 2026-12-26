@@ -7,6 +7,6 @@ export type {
 export type { PaymentResult } from './checkout/placement.ts'
 export type { Outcome } from './checkout/outcome.ts'
 export { createClient, type Client, type ClientOptions } from './client.ts'
-export type { Delivery, ErrorKind, Result, TresenError } from './errors.ts'
+export { decodeHtmlEntities, type Delivery, type ErrorKind, type Result, type TresenError } from './errors.ts'
 export type { Minor, Money } from './money.ts'
-export { createMemoryStorage, type Attempt, type OrderRef, type Session, type SessionStorage } from './session.ts'
+export { createMemoryStorage, SessionDamagedError, type Attempt, type OrderRef, type Session, type SessionStorage } from './session.ts'

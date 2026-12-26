@@ -86,6 +86,19 @@ describe(`Stripe card (${mode})`, () => {
     expect(value(await checkout.cancel())?.state).toBe('cancelled')
   })
 
+  it.runIf(mode === 'fake')('ends the payment of a trashed order before reopening the cart', async () => {
+    const { checkout, cart, storage, order } = await interrupted()
+    const { intent } = await fixtureState({ intentOf: order })
+    await control({ trash: order })
+    expect(await cart.add(fixture.tea, 1)).toMatchObject({ ok: false, error: { code: 'attempt-open' } })
+    expect(value(await checkout.recover())?.state).toBe('cancelled')
+    expect(await fixtureState({ statusOf: order, intentStatusOf: intent })).toMatchObject({
+      orderStatus: 'trash', intentStatus: 'canceled',
+    })
+    expect((await storage.read())?.attempt).toBeUndefined()
+    expect(await cart.add(fixture.tea, 1)).toMatchObject({ ok: true })
+  })
+
   it('ends a payment that the gateway did not save', async () => {
     const { checkout, storage, order, attempt } = await interrupted()
     const { intent } = await fixtureState({ intentOf: order })

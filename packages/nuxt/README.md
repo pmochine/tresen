@@ -184,17 +184,38 @@ The cart is `null` during server rendering.
 | `shipping(packageId, rateId)` | Select a rate for one parcel. |
 | `applyCoupon(code)`, `removeCoupon(code)` | Apply or remove a coupon. |
 
-Check `result.ok`. Translate `error.code` and show `serverMessage` only as plain text.
+Check `result.ok`. Translate `error.code`. If you show `serverMessage`, you can
+pass it through `decodeHtmlEntities` from `@tresen/core` first. Use text
+interpolation, because the decoded result is still untrusted text.
 Each item has an SKU that can be empty, a plain-text first image or `null`, and
 the unit price. Use `subtotal` for the line before discounts and `total` for the
 line after discounts. Both give the net amount and tax.
 For `cart-changed` or `total-changed`, show the updated cart and ask for confirmation again.
 For `plugin-too-old` or `plugin-too-new`, check the installed versions. No order was sent.
+For `payment-preparation-failed`, you can offer another try. Preparation has
+120 seconds, and a late answer sends no order.
 
 While `useTresenCheckout().open` is true, the cart stays locked across tabs.
 Offer `recover()` and `cancel()`. Check the [outcome](../core/README.md#read-the-result) of each call.
 Never submit again to find out what happened.
 Do not watch `open` to trigger recovery. That can stop an order another tab is sending.
+
+### Damaged browser storage
+
+`session-damaged` means the module could not read the saved cart or payment
+attempt. It keeps the saved data. If a customer may have paid, ask them to
+check their order email or contact the shop before ordering again. The shop
+can verify the order with the payment provider. Clearing the data can hide
+an open payment or an order that was already paid.
+
+After the shop checks the payment, you can offer a button labelled **Start
+again**. Ask the customer to confirm that this discards the saved cart.
+Capture the value of the `tresen:session` local storage entry, then call
+`refresh()` and check for `session-damaged`. Hold the `tresen:session` Web
+Lock while you compare the current value with the one you captured and
+remove that entry. If the value has changed or any step fails, show the
+error and leave the entry alone. Reload after a successful removal so the
+customer can build a new cart. Keep order links and other saved data.
 
 ## Other payment methods
 
@@ -229,10 +250,18 @@ at least one WooCommerce rate. The selected rate appears first. The wallet
 shows each rate with tax included. Address and rate changes ask WooCommerce
 for an updated cart. The wallet gives each change 20 seconds to finish.
 If a change fails or there is no shipping rate, the wallet cannot approve it.
-Missing required contact or address fields also stop approval.
+Express mode needs an email, a first and last name, a street and a country.
+If the wallet provides a one-word name, it asks the customer to correct that
+address. WooCommerce decides whether city and postcode are required and the
+wallet identifies the address if WooCommerce rejects it.
+
+Before creating a payment method, the wallet saves both addresses through
+the cart. If WooCommerce rejects the address and a billing state was sent,
+the wallet tries once without that state. It uses the address that succeeded
+for the checkout.
 
 Return the result of `submit()` from `approve` and use the exact `reviewed` cart it
-receives. The wallet returns `customer: null` when you collect the address on
+receives. Call `submit()` once per approval. The wallet returns `customer: null` when you collect the address on
 the page. `submit()` sends the full address and asks for a new approval if the
 revision or total changed.
 

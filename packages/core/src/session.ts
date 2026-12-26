@@ -40,6 +40,14 @@ export interface SessionStorage {
   compareAndSet(previous: Session | null, next: Session | null): Promise<boolean>
 }
 
+/** A storage adapter can throw this when stored data might hide an open attempt. */
+export class SessionDamagedError extends Error {
+  constructor() {
+    super('The stored Tresen session is damaged.')
+    this.name = 'SessionDamagedError'
+  }
+}
+
 /** Keeps the session in memory. Use it for tests and server-side calls. */
 export function createMemoryStorage(initial: Session | null = null): SessionStorage {
   let current = initial
@@ -83,7 +91,8 @@ export interface SessionStore {
 
 const MAX_WRITES = 5
 const STORAGE_TIMEOUT_MS = 3_000
-const unavailable = () => fail('session', 'storage-unavailable')
+const storageError = (error: unknown) =>
+  fail('session', error instanceof SessionDamagedError ? 'session-damaged' : 'storage-unavailable')
 const replaced = () => fail('session', 'session-replaced')
 const contended = () => fail('session', 'storage-contended')
 
@@ -91,16 +100,16 @@ export function createSessionStore(storage: SessionStorage, randomId: () => stri
   async function read(): Promise<Result<Session | null>> {
     try {
       return ok(await within(STORAGE_TIMEOUT_MS, storage.read()))
-    } catch {
-      return unavailable()
+    } catch (error) {
+      return storageError(error)
     }
   }
 
   async function write(previous: Session | null, next: Session | null): Promise<Result<boolean>> {
     try {
       return ok(await within(STORAGE_TIMEOUT_MS, storage.compareAndSet(previous, next)))
-    } catch {
-      return unavailable()
+    } catch (error) {
+      return storageError(error)
     }
   }
 

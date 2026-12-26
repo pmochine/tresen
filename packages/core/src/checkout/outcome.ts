@@ -7,7 +7,7 @@ interface Verified {
   total: Money
   /** Fields that the shop adds with its own PHP filter. */
   extra: Readonly<Record<string, unknown>>
-  /** Untrusted plain text from the server, for example why the bank declined the card. Never render it as HTML. */
+  /** Untrusted text from the server that can contain HTML entities. Never render it as HTML. */
   serverMessage?: string
 }
 
@@ -52,5 +52,8 @@ export function interpretOrder(order: OrderStatus, gateway?: string): Outcome {
   if (order.status === 'on-hold') {
     return { state: isOffline(order.gateway) ? 'awaiting-transfer' : 'on-hold', ...verified }
   }
-  return order.status === 'pending' ? { state: 'pending', ...verified } : unknown
+  if (order.status === 'pending') return { state: 'pending', ...verified }
+  return order.status !== 'checkout-draft' && order.hasPaymentDate && !order.needsPayment
+    ? { state: 'paid', ...verified }
+    : unknown
 }

@@ -16,6 +16,7 @@ const INTENT_MARK = 'tresen_order';
 const CLOCK_TOLERANCE = 600;
 /** A busy shop can have more payments than this. Then nobody can say that a payment is missing. */
 const INTENT_PAGES = 10;
+const STRIPE_UNSETTLED = ['pending', 'failed', 'cancelled', 'trash'];
 
 /**
  * The Stripe gateway finishes a card payment with 3D Secure in a request that needs a
@@ -32,7 +33,7 @@ function register_stripe(): void
 function confirm_stripe(WC_Order $order): bool
 {
     return with_payment_lock($order, static function (WC_Order $order, ?object $intent): void {
-        if ($order->has_status('cancelled')) {
+        if ($order->has_status(['cancelled', 'trash'])) {
             // The gateway leaves the payment of a cancelled order open, so the customer could still finish it.
             end_intent($order, $intent);
         } elseif ($intent !== null) {
@@ -60,11 +61,18 @@ function end_intent(WC_Order $order, ?object $intent): void
             // Stripe refuses if the payment succeeded or if it was canceled before.
             $intent = stripe_intent($id);
         }
+        // The merchant can trash the order while Stripe answers.
+        $order = WC_Stripe_Order_Helper::get_instance()->get_uncached_order($order);
+        if ($order === null || !$order->has_status(STRIPE_UNSETTLED) || $order->get_date_paid() !== null) {
+            return;
+        }
     }
     if ($intent !== null && $intent->status !== 'canceled') {
-        settle_intent($order, $intent);
+        if (!$order->has_status('trash')) {
+            settle_intent($order, $intent);
+        }
         require_clear_result($order, $intent);
-    } elseif (!$order->has_status('cancelled')) {
+    } elseif (!$order->has_status(['cancelled', 'trash'])) {
         $order->update_status('cancelled', 'The customer stopped the payment.');
     }
 }
@@ -72,7 +80,7 @@ function end_intent(WC_Order $order, ?object $intent): void
 /** A failed or cancelled order opens the cart again, so it must not hide a payment that can still succeed. */
 function require_clear_result(WC_Order $order, object $intent): void
 {
-    if ($order->has_status(['failed', 'cancelled']) && !is_dead($intent)) {
+    if ($order->has_status(['failed', 'cancelled', 'trash']) && !is_dead($intent)) {
         throw new RuntimeException('The order is closed, but Stripe can still have the money.');
     }
 }
@@ -86,9 +94,8 @@ function require_clear_result(WC_Order $order, object $intent): void
  */
 function with_payment_lock(WC_Order $order, callable $task): bool
 {
-    $statuses = ['pending', 'failed', 'cancelled'];
     // If the merchant cancels a paid order, a refund is the task of the merchant.
-    if ($order->get_payment_method() !== 'stripe' || !$order->has_status($statuses) || $order->get_date_paid() !== null) {
+    if ($order->get_payment_method() !== 'stripe' || !$order->has_status(STRIPE_UNSETTLED) || $order->get_date_paid() !== null) {
         return true;
     }
     if (!method_exists(WC_Stripe_Order_Helper::class, 'get_uncached_order')) {
@@ -107,10 +114,15 @@ function with_payment_lock(WC_Order $order, callable $task): bool
     try {
         // A webhook can finish the order between the first look and the lock.
         $current = $helper->get_uncached_order($order);
-        if ($current === null || !$current->has_status($statuses)) {
+        if ($current === null || !$current->has_status(STRIPE_UNSETTLED) || $current->get_date_paid() !== null) {
             return true;
         }
-        $task($current, find_intent($current, $helper));
+        $intent = find_intent($current, $helper);
+        // The provider lookup can take long enough for the merchant to trash the order.
+        $current = $helper->get_uncached_order($current);
+        if ($current !== null && $current->has_status(STRIPE_UNSETTLED) && $current->get_date_paid() === null) {
+            $task($current, $intent);
+        }
         return true;
     } catch (Throwable $error) {
         // The order stays as it is. The webhook of the gateway can still finish it.

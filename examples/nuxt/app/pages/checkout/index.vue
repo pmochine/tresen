@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Outcome, Result } from '@tresen/core'
+import { decodeHtmlEntities, type Outcome, type Result } from '@tresen/core'
 import { bankTransfer } from '@tresen/core/bacs'
 import { payPal } from '@tresen/core/paypal'
 
@@ -15,7 +15,7 @@ const progress = computed(() => state.value in RUNNING ? RUNNING[state.value as 
 const unfinished = computed(() => open.value && !progress.value)
 const problem = computed(() => {
   if (error.value) return explain(error.value)
-  if (outcome.value?.state === 'failed') return `Your payment failed. ${outcome.value.serverMessage ?? ''} You can try again.`
+  if (outcome.value?.state === 'failed') return `Your payment failed. ${decodeHtmlEntities(outcome.value.serverMessage ?? '')} You can try again.`
   if (outcome.value?.state === 'cancelled') return 'The payment was cancelled. You can try again.'
   if (outcome.value?.state === 'check-email') return 'We cannot find your order. Look at your email before you order again.'
   return ''

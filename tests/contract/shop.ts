@@ -36,11 +36,21 @@ export async function control(body: object = {}): Promise<number[]> {
   return (await fixtureState(body)).orders
 }
 
-export async function fixtureState(body: object = {}): Promise<{ orders: number[]; attempts: number; stripe: 'fake' | 'sandbox'; intent: string; expired: boolean | null }> {
+interface FixtureState {
+  orders: number[]
+  attempts: number
+  stripe: 'fake' | 'sandbox'
+  intent: string
+  expired: boolean | null
+  orderStatus: string | null
+  intentStatus: string | null
+}
+
+export async function fixtureState(body: object = {}): Promise<FixtureState> {
   const response = await fetch(`${SHOP}/wp-json/tresen-fixture/v1/control`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   })
-  return await response.json() as { orders: number[]; attempts: number; stripe: 'fake' | 'sandbox'; intent: string; expired: boolean | null }
+  return await response.json() as FixtureState
 }
 
 export function value<T>(result: Result<T>): T {

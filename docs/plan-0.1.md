@@ -53,6 +53,9 @@ interface SessionStorage {
   ): Promise<boolean>
 }
 
+// Storage adapters can throw this for damaged data.
+declare class SessionDamagedError extends Error {}
+
 interface OrderRef {
   id: number
   key: string
@@ -216,7 +219,7 @@ type Outcome =
       total: Money
       /** Fields that the shop adds with its own PHP filter. */
       extra: Readonly<Record<string, unknown>>
-      /** Untrusted plain text, for example why the bank declined the card. */
+      /** Untrusted text that can contain HTML entities. */
       serverMessage?: string
     }
   | { state: 'redirect'; orderId: number; url: string }
@@ -252,6 +255,7 @@ interface Client {
 
 declare function createClient(options: ClientOptions): Client
 declare function createMemoryStorage(initial?: Session | null): SessionStorage
+declare function decodeHtmlEntities(text: string): string
 
 // @tresen/core/bacs
 declare function bankTransfer(): PaymentAdapter
@@ -296,7 +300,7 @@ The PayPal adapter checks the approval URL. The `sandbox` option selects the tes
 - If a token exists, bootstrap with `GET /cart` at startup. Otherwise wait for first cart use. Persist `Cart-Token` and reread it before requests. Guests need neither cookies nor a mandatory nonce.
 - Set `cache: 'no-store'` on every request. Bound reads and cart writes separately. Retry transient reads at most once. Never replay writes.
 - Validate every response. Reject malformed amounts, unsafe integers and invalid currency precision. Use integer minor units throughout. Preserve zero and three decimal places. Shops format amounts.
-- Expose stable codes and field identifiers for localization. Treat `serverMessage` as untrusted plain text. Never render it as HTML.
+- Expose stable codes and field identifiers for localization. WooCommerce can put HTML entities in `serverMessage`. Keep the original text. A shop can use `decodeHtmlEntities()` for common named entities and numeric references. Show the result as text and never render it as HTML.
 - Serialize mutations, refreshes and checkout. Coalesce equivalent reads. Keep the queue usable after rejection. Order token updates and cart snapshots independently. When the server renews the token, keep `Session.id`. If the stored `Session.id` changed during a request, discard the response.
 - If a token expires, the server answers with a new, empty cart. Compare the `user_id` claim of both tokens. If it differs, store nothing and return `cart-token-expired`. Without an attempt, the cart layer can start a new session with a new ID. With an attempt, never replace the session.
 - Classify every failed write as `not-sent`, `rejected` or `unknown`. A `409` from checkout can mean that another checkout runs, so checkout must decide by the error code. After a write timeout, hold the queue until the reply arrives or a second limit ends.
@@ -311,6 +315,11 @@ Core creates all revisions locally with `randomId()`. The Store API supplies non
 
 Nuxt supplies `useTresenCart()`, `useTresenCheckout()`, `useTresenOrder()`, `useTresenCard()` and `useTresenWallet()` per application. Keep credentials outside SSR payloads. Share transactional session storage across tabs. When another tab changes the session or the page becomes visible, reread shared state. Ignore a change of the token alone, because every read renews it. Otherwise two tabs refresh each other forever.
 
+Report `session-damaged` if saved data is malformed, including a malformed attempt.
+Keep the saved data. A shop can offer an explicit restart after it checks
+any open payment. A restart can hide money already taken or a payment that
+can still finish. For the browser steps, see [damaged browser storage](../packages/nuxt/README.md#damaged-browser-storage).
+
 ## 3. Checkout state machine
 
 **Uncertainty never authorizes another payment.**
@@ -322,8 +331,8 @@ Stop before the checkout POST if either the protocol or the WooCommerce version 
 | State or event | Required behaviour |
 |---|---|
 | Cart change during an open attempt | Reject it with `busy`. Send nothing. |
-| `idle → preparing` | Guard immediately. Snapshot the reviewed revision and total before awaiting anything. |
-| `preparing` | Validate input, update addresses and refresh. Check shipping and gateway availability. If revision, amount, currency or precision differs, require renewed confirmation. Prepare payment. |
+| `idle → preparing` | Guard immediately. Copy the known address fields and the reviewed revision and total before awaiting anything. |
+| `preparing` | Validate input, update addresses and refresh. Check shipping and gateway availability. If revision, amount, currency or precision differs, require renewed confirmation. Give the adapter's `prepare()` 120 seconds. On timeout return `payment-preparation-failed`, release the cart queue and ignore a late reply. |
 | `submitting` | Atomically reserve the matching revision with a unique attempt ID and gateway. If storage fails or another attempt exists, stop. Send one checkout POST, but only with the token of the session that holds this attempt. |
 | The server has no order for the attempt | Release only the matching attempt. Return a structured error and enter `error`. |
 | Order reference received | Before verification, challenge or redirect, persist it alongside the shared attempt. If that fails, continue, because the stored attempt ID also leads to the order. |
@@ -361,7 +370,7 @@ If a bank transfer or a free order exists and all four checks in seven seconds s
 
 Before analytics starts, consume return credentials and strip sensitive URL parameters. If an explicit reference differs from the stored one, show that order and leave the attempt alone. Invalid credentials stop verification without releasing the attempt.
 
-For an open attempt, require the expected gateway before any claim except `failed`, `cancelled` and `refunded`. If evidence conflicts or the order is still a draft, keep `unknown`. For `paid`, require `processing` or `completed` and `needs_payment === false`. Map bank transfer `on-hold` to `awaiting-transfer`. An online order that is `on-hold` is placed, but the shop must first capture or examine the payment. Preserve verified `failed`, `cancelled` and `refunded` separately. Never infer success from storage, redirects or SDK results.
+For an open attempt, require the expected gateway before any claim except `failed`, `cancelled` and `refunded`. If evidence conflicts or the order is still a draft, keep `unknown`. For `processing` and `completed`, require `needs_payment === false` to report `paid`. For a custom status, also require a payment date. Map bank transfer `on-hold` to `awaiting-transfer`. An online order that is `on-hold` is placed, but the shop must first capture or examine the payment. Preserve verified `failed`, `cancelled` and `refunded` separately. Never infer success from storage, redirects or SDK results.
 
 Stripe does not empty the cart after 3D Secure, because its confirmation runs without the cart token. So retire the whole session with the matching attempt. Cleanup failure cannot reverse a verified outcome.
 
@@ -373,7 +382,9 @@ For Stripe cards (`stripe`), inject a narrow Stripe.js interface. Nuxt owns load
 
 Apple Pay and Google Pay use the same gateway. `useTresenWallet(container, approve, { locale, element, express })` passes the locale to Stripe Elements. The shop can show the wallet after the address form, or enable express mode before the form so the wallet collects the email and addresses. Express mode can limit the shipping countries and needs exactly one parcel with at least one WooCommerce rate. It lists the selected rate first and includes tax in each rate. Link stays off.
 
-Express address and rate changes update WooCommerce and wait for Stripe to accept the total within 20 seconds. A failed change clears the reviewed cart. A late reply cannot replace a newer review. Page and tab changes leave the wallet's review alone. The approval supplies the revision and total that the wallet showed and, in express mode, the complete customer details. Missing required email or address fields stop approval. Checkout sends the full addresses and refuses any changed revision or total. If WooCommerce and Stripe count a currency in different units, the shop offers no wallet. Tests with a real wallet need trusted HTTPS, and Apple Pay also needs a public, registered domain.
+Express address and rate changes update WooCommerce and wait for Stripe to accept the total within 20 seconds. A failed change clears the reviewed cart. A late reply cannot replace a newer review. Page and tab changes leave the wallet's review alone. The approval supplies the revision and total that the wallet showed and, in express mode, the customer details. A missing email, street, country or part of the name stops approval with an address error before a payment method exists. WooCommerce decides whether city and postcode are required. The wallet uses the address side reported by WooCommerce for an address refusal.
+
+Express mode saves the full address through the cart before creating the payment method. After a validation error, retry once without the billing state if one was sent. Use the address that succeeded and call checkout once. Checkout sends the full addresses and refuses any changed revision or total. If WooCommerce and Stripe count a currency in different units, the shop offers no wallet. Tests with a real wallet need trusted HTTPS, and Apple Pay also needs a public, registered domain.
 
 PayPal is stage 8. The gateway "WooCommerce PayPal Payments" 4.2.3 creates the PayPal order inside the checkout request and answers with a link to PayPal. When the customer returns to WordPress, or when a webhook of PayPal arrives, the gateway captures the money. The core reports the state `redirect` with this link, and the cart stays locked. The adapter accepts only the approval page on the exact host of PayPal.
 
@@ -400,6 +411,12 @@ Load one MU plugin, `tresen.php`. At initialization, it validates the origins an
 - `attempts.php` registers every checkout request in the options table and answers `POST /tresen/v1/attempt`. The daily session cleanup of WooCommerce deletes entries after 30 days, and entries without an order after one day. Everybody can create such entries, so a shop with much traffic limits the rate of this route and of the checkout route in its web server.
 - `payments.php` adds `POST /tresen/v1/order/confirm` and `/cancel`. It calls `stripe.php` or `paypal.php` for the order’s gateway. Without them, an order waits at least two minutes after 3D Secure, because the gateway delays its webhook. Both routes need the order key. For Stripe, they hold the payment lock of the gateway and trust only the answer of Stripe. If Stripe gives no clear answer, both return `503`, so the client does not trust the status of the order. Before the client reports `failed` or `cancelled`, it asks `/confirm`. If the merchant cancelled the order, `/confirm` also ends the open payment at Stripe. If Stripe already has the money, the order counts as paid, and the merchant can issue a refund.
 - `status.php` exposes the plugin version, protocol and WooCommerce version separately from protected order lookup. Accept credentials in the request body. Compare keys with `hash_equals`. For unknown orders and incorrect credentials, return identical `404` responses. Set `Cache-Control: no-store`. Return status, gateway, payment requirement, conflicting evidence and the total in the money format of the Store API. A shop PHP filter may add fields such as line items. Exclude personal data.
+
+If the merchant put an order in the trash, all three order routes check and end
+any open Stripe or PayPal payment with the same locks as cancellation. Leave the
+order in the trash. Report `cancelled` after a clear answer that no money was
+taken, so the core can reopen the cart. Keep the answer unclear if the provider
+has money or could still take it.
 
 CORS never replaces authentication. Keep credentials and request bodies out of logs.
 

@@ -20,6 +20,9 @@ add_action('rest_api_init', static function (): void {
                 $order->set_status($body['status']['value']);
                 $order->save();
             }
+            if (isset($body['trash'])) {
+                wc_get_order($body['trash'])->delete(false);
+            }
             if (array_key_exists('fault', $body)) {
                 update_option('tresen_fixture_fault', $body['fault']);
             }
@@ -73,6 +76,9 @@ add_action('rest_api_init', static function (): void {
                 'stripe' => get_option('tresen_fixture_stripe'),
                 'expired' => $body['expired'] ?? null,
                 'intent' => isset($body['intentOf']) ? wc_get_order($body['intentOf'])->get_meta('_stripe_intent_id') : '',
+                'orderStatus' => isset($body['statusOf']) ? wc_get_order($body['statusOf'])->get_status() : null,
+                'intentStatus' => isset($body['intentStatusOf'])
+                    ? (get_option('tresen_fixture_intents', [])[$body['intentStatusOf']]['status'] ?? null) : null,
             ];
         },
     ]);

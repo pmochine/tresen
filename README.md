@@ -26,6 +26,9 @@ pnpm add @tresen/nuxt @tresen/core
 To work from source, use Node.js 26 or later and pnpm 12.29.0.
 The PHP tests need Composer. The ZIP build needs PHP with the ZIP extension.
 
+If saved browser data is damaged, Tresen reports `session-damaged`. Check any
+open payment before [starting again](packages/nuxt/README.md#damaged-browser-storage).
+
 ## Payment tests
 
 | Method or event | What we have tested |

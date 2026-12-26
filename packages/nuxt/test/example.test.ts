@@ -5,6 +5,12 @@ import { expect, it } from 'vitest'
 import * as Vue from 'vue'
 import { compileTemplate, parse } from 'vue/compiler-sfc'
 import { renderToString } from 'vue/server-renderer'
+import { explain } from '../../../examples/nuxt/app/utils/format.ts'
+
+it('shows server messages as decoded text and explains a damaged session', () => {
+  expect(explain({ kind: 'validation', code: 'coupon', serverMessage: 'Coupon &quot;?&quot;' })).toBe('Coupon "?"')
+  expect(explain({ kind: 'session', code: 'session-damaged' })).toMatch(/saved checkout.*damaged/i)
+})
 
 it.each(['http', 'https'])('sets the example origin and return URL before starting the %s shop', (scheme) => {
   const script = fileURLToPath(new URL('../../../examples/nuxt/start.sh', import.meta.url))

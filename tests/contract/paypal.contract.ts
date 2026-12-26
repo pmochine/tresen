@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { bankTransfer } from '../../packages/core/src/payments/bacs.ts'
 import { payPal } from '../../packages/core/src/payments/paypal.ts'
-import { SHOP, control, filled, fixture, value } from './shop.ts'
+import { SHOP, control, filled, fixture, fixtureState, value } from './shop.ts'
 
 /** Nobody approves a payment here, because that needs the login of a PayPal customer. */
 async function redirected() {
@@ -25,6 +25,15 @@ describe.runIf(process.env.PAYPAL_SANDBOX_CLIENT_ID)('PayPal (sandbox)', () => {
     expect(value(await checkout.cancel())).toMatchObject({ state: 'cancelled', orderId: order })
     const next = value(await checkout.submit({ customer, payment: bankTransfer(), reviewed: value(await cart.get()) }))
     expect(next.state).toBe('awaiting-transfer')
+  })
+
+  it('closes a trashed order and lets the customer edit the cart', async () => {
+    const { checkout, cart, storage, order } = await redirected()
+    await control({ trash: order })
+    expect(value(await checkout.cancel())).toMatchObject({ state: 'cancelled', orderId: order })
+    expect((await fixtureState({ statusOf: order })).orderStatus).toBe('trash')
+    expect((await storage.read())?.attempt).toBeUndefined()
+    expect(await cart.add(fixture.tea, 1)).toMatchObject({ ok: true })
   })
 
   it('starts a new payment for an order that failed', async () => {

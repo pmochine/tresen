@@ -81,16 +81,13 @@ describe('state', () => {
     expect(state.checkout.error.value).toBeNull()
   })
 
-  it('orders with the data from the moment of the click', async () => {
+  it('passes the reactive form to core submit at the moment of the click', async () => {
     const { state, checkout } = setup()
     const input = reactive(order())
     const result = state.checkout.submit(input)
-    input.reviewed.total.amount = 1501 as Cart['total']['amount']
-    input.customer.billing.email = 'b@example.com'
+    expect(checkout.submit).toHaveBeenCalledExactlyOnceWith(input)
+    expect(checkout.submit.mock.calls[0]?.[0]).toBe(input)
     await result
-    const [sent] = checkout.submit.mock.calls[0]!
-    expect(sent).toEqual(order())
-    expect(structuredClone(sent.customer)).toEqual(order().customer)
   })
 
   it('remembers an order of another tab before the checkout ends it', async () => {

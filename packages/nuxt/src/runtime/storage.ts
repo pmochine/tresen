@@ -1,4 +1,4 @@
-import type { OrderRef, Session, SessionStorage } from '@tresen/core'
+import { SessionDamagedError, type OrderRef, type Session, type SessionStorage } from '@tresen/core'
 
 export const SESSION_KEY = 'tresen:session'
 const SESSION_LOCK = 'tresen:session'
@@ -6,12 +6,29 @@ const SESSION_LOCK = 'tresen:session'
 type Area = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 type Locks = Pick<LockManager, 'request'>
 
-/** Throws for unknown content, because it can hide an open payment. */
+const nonempty = (value: unknown) => typeof value === 'string' && value !== ''
+
+/** Throws for damaged content, because it can hide an open payment. */
 export function parseSession(text: string | null): Session | null {
   if (text === null) return null
-  const value = JSON.parse(text) as Partial<Session> | null
-  const complete = [value?.id, value?.token, value?.revision, value?.cartRevision].every((field) => typeof field === 'string')
-  if (!complete) throw new Error('The stored Tresen session is damaged.')
+  let value: Partial<Session> | null
+  try {
+    value = JSON.parse(text) as Partial<Session> | null
+  } catch {
+    throw new SessionDamagedError()
+  }
+  if (!value || ![value.id, value.token, value.revision, value.cartRevision].every(nonempty)
+    || (value.cartContents !== undefined && typeof value.cartContents !== 'string')) throw new SessionDamagedError()
+  const { attempt } = value
+  if (attempt !== undefined) {
+    if (!attempt || !nonempty(attempt.id) || !nonempty(attempt.revision) || typeof attempt.gateway !== 'string') {
+      throw new SessionDamagedError()
+    }
+    const { ref } = attempt
+    if (ref !== undefined && (!ref || !Number.isSafeInteger(ref.id) || ref.id <= 0 || !nonempty(ref.key))) {
+      throw new SessionDamagedError()
+    }
+  }
   return value as Session
 }
 

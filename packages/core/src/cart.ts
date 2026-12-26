@@ -104,17 +104,35 @@ const fingerprint = ({ items, coupons }: Contents): string => JSON.stringify({
   coupons: [...coupons].sort(),
 })
 
-const addressBody = (address: Address) => ({
-  first_name: address.firstName,
-  last_name: address.lastName,
-  company: address.company ?? '',
-  address_1: address.address1,
-  address_2: address.address2 ?? '',
-  city: address.city,
-  state: address.state ?? '',
-  postcode: address.postcode,
-  country: address.country,
-  phone: address.phone ?? '',
+const addressNames = {
+  firstName: 'first_name',
+  lastName: 'last_name',
+  company: 'company',
+  address1: 'address_1',
+  address2: 'address_2',
+  city: 'city',
+  state: 'state',
+  postcode: 'postcode',
+  country: 'country',
+  phone: 'phone',
+} satisfies Record<keyof Address, string>
+const addressFields = Object.keys(addressNames) as (keyof Address)[]
+
+const addressBody = (address: Address) =>
+  Object.fromEntries(addressFields.map((field) => [addressNames[field], address[field] ?? '']))
+
+function copyAddress(address: Address): Address {
+  const copy: Partial<Address> = {}
+  for (const field of addressFields) {
+    const value = address[field]
+    if (value !== undefined) copy[field] = value
+  }
+  return copy as Address
+}
+
+export const copyCustomer = ({ billing, shipping }: Customer): Customer => ({
+  billing: { ...copyAddress(billing), email: billing.email },
+  shipping: copyAddress(shipping),
 })
 
 const notSent = (code: string) => fail('validation', code, { delivery: 'not-sent' })

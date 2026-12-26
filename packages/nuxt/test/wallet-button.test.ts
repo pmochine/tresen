@@ -184,20 +184,21 @@ const details = {
     address: { line1: 'Billing line', line2: 'Suite', city: 'Town', state: 'BE', postal_code: '12345', country: 'DE' },
   },
   shippingAddress: {
-    name: 'D',
+    name: 'D E',
     address: { line1: 'Shipping line', line2: null, city: 'Town', state: '', postal_code: '12345', country: 'DE' },
   },
 }
 
 function expressSetup() {
   const destination = vi.fn<NonNullable<WalletButtonOptions['express']>['destination']>().mockResolvedValue(good(cartOf(2000)))
+  const customer = vi.fn<(input: Customer) => Promise<Result<Cart>>>().mockResolvedValue(good(cartOf(1785)))
   const chosen = cartOf(1900)
   const choose = vi.fn<NonNullable<WalletButtonOptions['express']>['choose']>().mockResolvedValue(good({
     ...chosen, rates: chosen.rates.map((rate) => ({ ...rate, selected: rate.id === 'other' })),
   }))
   const mocks = setup(paid, undefined, {
     locale: 'de', element: { paymentMethods: { link: 'auto', googlePay: 'always' } },
-    express: { countries: ['DE'], destination, choose },
+    express: { countries: ['DE'], destination, choose, customer },
   })
   const confirm = (fields: object = details) => mocks.confirm('apple_pay', fields)
   const change = (name = 'shippingaddresschange', address: object = {}) => {
@@ -209,7 +210,7 @@ function expressSetup() {
     }
     return { event, done: mocks.fire(name, event) }
   }
-  return { ...mocks, confirm, change, destination, choose }
+  return { ...mocks, confirm, change, destination, choose, customer }
 }
 
 describe('express wallet', () => {
@@ -243,7 +244,7 @@ describe('express wallet', () => {
     expect(destination).toHaveBeenLastCalledWith({ country: 'DE' })
     expect(second.event.resolve).toHaveBeenCalledOnce()
     await confirm()
-    expect(approve.mock.calls[0]?.[0].customer?.billing).not.toHaveProperty('state')
+    expect(approve.mock.calls[0]?.[0].customer?.billing).toHaveProperty('state', 'BE')
   })
 
   it('reports a cart without a shipping rate as unavailable until it has one', async () => {
@@ -327,7 +328,7 @@ describe('express wallet', () => {
       customer: {
         billing: { firstName: 'A B', lastName: 'C', email: 'test@example.com',
           address1: 'Billing line', address2: 'Suite', city: 'Town', state: 'BE', postcode: '12345', country: 'DE' },
-        shipping: { firstName: 'D', lastName: '', address1: 'Shipping line', city: 'Town', postcode: '12345', country: 'DE' },
+        shipping: { firstName: 'D', lastName: 'E', address1: 'Shipping line', city: 'Town', postcode: '12345', country: 'DE' },
       },
     }))
   })
@@ -424,7 +425,8 @@ describe('express wallet', () => {
   })
 
   it.each([cartOf(2000), cartOf(1785, 'r2')])('passes the reviewed cart to submit after an outside change (%j)', async (cart) => {
-    const { click, confirm, page, wallet, approve, elements } = expressSetup()
+    const { click, confirm, page, wallet, approve, elements, customer } = expressSetup()
+    customer.mockResolvedValueOnce(good(cart))
     approve.mockImplementationOnce(async ({ reviewed }) => reviewed.revision === page.cart?.revision
       && reviewed.total.amount === page.cart.total.amount
       ? paid : { ok: false, error: { code: 'cart-changed', kind: 'conflict' } })
@@ -436,7 +438,7 @@ describe('express wallet', () => {
     expect(approve.mock.calls[0]?.[0].reviewed).toEqual({ revision: 'r1', total: money(1785) })
   })
 
-  it.each(['line1', 'city', 'postal_code', 'country'])('rejects missing %s in either address', async (field) => {
+  it.each(['line1', 'country'])('rejects missing %s in either address', async (field) => {
     for (const [side, reason] of [['billingDetails', 'invalid_billing_address'], ['shippingAddress', 'invalid_shipping_address']] as const) {
       const { click, confirm, approve, stripe } = expressSetup()
       const missing = { ...details[side], address: { ...details[side].address, [field]: ' ' } }
@@ -445,6 +447,73 @@ describe('express wallet', () => {
       expect(stripe.createPaymentMethod).not.toHaveBeenCalled()
       expect(approve).not.toHaveBeenCalled()
     }
+  })
+
+  it.each(['billingDetails', 'shippingAddress'] as const)('reports a one-word name in %s before saving or making a payment method', async (side) => {
+    const { click, confirm, approve, elements, customer } = expressSetup()
+    await click()
+    const event = await confirm({ ...details, [side]: { ...details[side], name: ' A ' } })
+    expect(event.paymentFailed).toHaveBeenCalledWith({ reason: side === 'billingDetails' ? 'invalid_billing_address' : 'invalid_shipping_address' })
+    expect(customer).not.toHaveBeenCalled()
+    expect(elements.submit).not.toHaveBeenCalled()
+    expect(approve).not.toHaveBeenCalled()
+  })
+
+  it.each(['DE', 'AT'])('retries an unknown billing state once before preparing payment with shipping in %s', async (country) => {
+    const { click, confirm, customer, stripe, approve } = expressSetup()
+    const saved = deferred<Result<Cart>>()
+    customer.mockResolvedValueOnce({ ok: false, error: {
+      kind: 'validation', code: 'rest_invalid_param', fields: { billing_address: 'Invalid state' },
+    } }).mockReturnValueOnce(saved.promise)
+    await click()
+    const result = confirm({ ...details, shippingAddress: {
+      ...details.shippingAddress, address: { ...details.shippingAddress.address, country, state: 'known' },
+    } })
+    expect(customer.mock.calls[0]?.[0].billing.state).toBe('BE')
+    await Promise.resolve()
+    expect(customer).toHaveBeenCalledTimes(2)
+    expect(stripe.createPaymentMethod).not.toHaveBeenCalled()
+    saved.resolve(good(cartOf(1785)))
+    expect((await result).paymentFailed).not.toHaveBeenCalled()
+    expect(customer).toHaveBeenCalledTimes(2)
+    const retried = customer.mock.calls[1]?.[0]
+    expect(retried?.billing).not.toHaveProperty('state')
+    expect(retried?.shipping.state).toBe('known')
+    expect(approve).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      customer: retried, reviewed: { revision: 'r1', total: money(1785) },
+    }))
+  })
+
+  it.each(['validation', 'transport'] as const)('stops before payment if saving the customer fails (%s)', async (kind) => {
+    const { click, confirm, customer, stripe, approve } = expressSetup()
+    customer.mockResolvedValue({ ok: false, error: { kind, code: 'test', fields: { billing_address: 'Invalid address' } } })
+    await click()
+    expect((await confirm()).paymentFailed).toHaveBeenCalledWith({ reason: kind === 'validation' ? 'invalid_billing_address' : 'fail' })
+    expect(customer).toHaveBeenCalledTimes(kind === 'validation' ? 2 : 1)
+    expect(stripe.createPaymentMethod).not.toHaveBeenCalled()
+    expect(approve).not.toHaveBeenCalled()
+  })
+
+  it.each(['billing_address', 'shipping_address'] as const)('leaves city and postcode to WooCommerce and reports a refusal for %s', async (field) => {
+    const { click, confirm, approve, customer } = expressSetup()
+    const missing = { city: null, postal_code: null }
+    const input = {
+      billingDetails: { ...details.billingDetails, address: { ...details.billingDetails.address, ...missing } },
+      shippingAddress: { ...details.shippingAddress, address: { ...details.shippingAddress.address, ...missing } },
+    }
+    await click()
+    expect((await confirm(input)).paymentFailed).not.toHaveBeenCalled()
+    expect(customer).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      billing: expect.objectContaining({ state: 'BE', city: '', postcode: '' }),
+      shipping: expect.objectContaining({ city: '', postcode: '' }),
+    }))
+
+    await click()
+    approve.mockResolvedValueOnce({
+      ok: false, error: { kind: 'validation', code: 'woocommerce_rest_invalid_address', fields: { [field]: 'Required' } },
+    })
+    const reason = field === 'billing_address' ? 'invalid_billing_address' : 'invalid_shipping_address'
+    expect((await confirm(input)).paymentFailed).toHaveBeenCalledWith({ reason })
   })
 
   it('rejects missing email before preparing payment', async () => {

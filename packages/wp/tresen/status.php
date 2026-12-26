@@ -49,12 +49,22 @@ function order_response(WP_REST_Request $request, ?callable $action = null): WP_
     $body = $request->get_json_params();
     $id = is_array($body) ? ($body['id'] ?? null) : null;
     $order = is_int($id) ? find_order($id, $body['key'] ?? null) : null;
-    if ($order !== null && $action !== null) {
-        if (!$action($order)) {
+    if ($order !== null) {
+        $trashed = $order->has_status('trash');
+        $gateway = $order->get_payment_method();
+        if ($trashed) {
+            // Even a lookup must stop an open payment before it reports cancellation.
+            $action ??= confirm_payment(...);
+        }
+        $clear = $action === null || $action($order);
+        if ($clear && $action !== null) {
+            // The action changed the order, or somebody deleted it meanwhile.
+            $order = find_order($id, $body['key']);
+        }
+        if (!$clear || ($order?->has_status('trash') && (!$trashed || $order->get_date_paid() !== null
+            || $order->get_payment_method() !== $gateway || !in_array($gateway, ['', 'bacs', 'stripe', PAYPAL_GATEWAY], true)))) {
             return respond(503, ['code' => 'tresen_payment_unclear', 'message' => 'The payment provider gave no clear answer.']);
         }
-        // The action changed the order, or somebody deleted it meanwhile.
-        $order = find_order($id, $body['key']);
     }
     return $order === null
         ? respond(404, ['code' => 'tresen_order_not_found', 'message' => 'No order matches this reference.'])
@@ -76,7 +86,7 @@ function describe_order(WC_Order $order): array
 
     return [
         'id' => $order->get_id(),
-        'status' => $order->get_status(),
+        'status' => $order->has_status('trash') ? 'cancelled' : $order->get_status(),
         'gateway' => $order->get_payment_method(),
         'needs_payment' => $order->needs_payment(),
         // A failed or cancelled order with a payment date needs a person to look at it.

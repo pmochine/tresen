@@ -4,9 +4,9 @@
 
 Tresen is an MIT-licensed headless checkout for WooCommerce. It uses the official Store API. Build from scratch without incorporating GPL code.
 
-Deliver guest checkout for physical products on a reproducible installation. Support a server-authoritative cart, coupons, addresses, shipping selection, bank transfer, optional Stripe cards, 3D Secure and verified confirmation.
+Deliver guest checkout for physical products on a reproducible installation. WooCommerce controls the cart, coupons, addresses and shipping rates. Tresen supports bank transfer, Stripe cards with 3D Secure, Apple Pay and Google Pay via Stripe, and PayPal. It checks each order before confirmation.
 
-Defer accounts, subscriptions, saved methods, wallets and PayPal. Exclude catalog management, search, inventory sync, custom shipping rules, offline carts and optimistic writes. Shops own UI, translations, consent, legal copy, withdrawal, analytics, newsletters and operations. React, GraphQL and deployment tooling are out of scope.
+Defer accounts, subscriptions and saved methods. Exclude catalog management, search, inventory sync, custom shipping rules, offline carts and optimistic writes. Shops own UI, translations, consent, legal copy, withdrawal, analytics, newsletters and operations. React, GraphQL and deployment tooling are out of scope.
 
 ## 2. Packages and public API
 
@@ -14,11 +14,11 @@ Defer accounts, subscriptions, saved methods, wallets and PayPal. Exclude catalo
 |---|---|
 | `@tresen/core` | REST transport, sessions, cart, checkout, payment adapters and verification |
 | `@tresen/nuxt` | Reactive bindings, storage, tab synchronization and returns |
-| `@tresen/wp` | Configurable WordPress must-use plugins |
+| WordPress ZIP | One configurable must-use plugin |
 
 Each client owns its state. Inject browser APIs and gateway SDKs. Core has no Vue, React or Nuxt dependency.
 
-### Proposed TypeScript surface
+### TypeScript API
 
 ```ts
 type Minor = number & { readonly __minor: unique symbol }
@@ -35,12 +35,14 @@ interface Session {
   revision: string
   cartRevision: string
   cartItems?: string
-  attempt?: {
-    id: string
-    revision: string
-    gateway: string
-    ref?: OrderRef
-  }
+  attempt?: Attempt
+}
+
+interface Attempt {
+  id: string
+  revision: string
+  gateway: string
+  ref?: OrderRef
 }
 
 interface SessionStorage {
@@ -103,6 +105,7 @@ interface Cart {
   revision: string
   items: readonly CartItem[]
   coupons: readonly string[]
+  packages: readonly (number | string)[]
   rates: readonly ShippingRate[]
   needsShipping: boolean
   needsPayment: boolean
@@ -120,19 +123,24 @@ interface Cart {
   total: Money
 }
 
-type Result<T> =
+type Result<T, E = TresenError> =
   | { ok: true; value: T }
-  | { ok: false; error: TresenError }
+  | { ok: false; error: E }
+
+type ErrorKind =
+  | 'transport' | 'validation' | 'conflict'
+  | 'session' | 'gateway' | 'protocol'
+  | 'invalid-reference' | 'busy'
+
+type Delivery = 'not-sent' | 'rejected' | 'unknown'
 
 interface TresenError {
-  kind: 'transport' | 'validation' | 'conflict'
-      | 'session' | 'gateway' | 'protocol'
-      | 'invalid-reference' | 'busy'
+  kind: ErrorKind
   code: string
   serverMessage?: string
   status?: number
   fields?: Readonly<Record<string, string>>
-  delivery?: 'not-sent' | 'rejected' | 'unknown'
+  delivery?: Delivery
   cart?: Cart
 }
 
@@ -158,7 +166,7 @@ interface PaymentData {
     key: string
     value: string | boolean
   }[]
-  extensions?: Record<string, unknown>
+  extensions?: Readonly<Record<string, unknown>>
 }
 
 interface PaymentAdapter {
@@ -176,6 +184,7 @@ interface PaymentResult {
 
 type PaymentAction =
   | { kind: 'verify' }
+  | { kind: 'redirect'; url: string }
   | { kind: 'challenge'; run(): Promise<'completed' | 'declined'> }
 
 interface CheckoutInput {
@@ -195,6 +204,7 @@ type Outcome =
       /** Untrusted plain text, for example why the bank declined the card. */
       serverMessage?: string
     }
+  | { state: 'redirect'; orderId: number; url: string }
   | { state: 'unknown'; orderId?: number }
   | { state: 'check-email' }
 
@@ -212,19 +222,59 @@ type CheckoutState =
   | 'idle' | 'preparing' | 'submitting' | 'challenging' | 'verifying'
   | Outcome['state'] | 'error'
 
-declare function createClient(options: {
+interface ClientOptions {
   storeApi: URL
   verificationApi: URL
   fetch: typeof fetch
   session: SessionStorage
   randomId: () => string
-}): {
+}
+
+interface Client {
   cart: CartApi
   checkout: CheckoutApi
 }
+
+declare function createClient(options: ClientOptions): Client
+declare function createMemoryStorage(initial?: Session | null): SessionStorage
+
+// @tresen/core/bacs
+declare function bankTransfer(): PaymentAdapter
+
+// @tresen/core/paypal
+interface PayPalOptions {
+  sandbox?: boolean
+  recaptcha?(): Promise<{ token: string; version: 'v2' | 'v3' }>
+}
+declare function payPal(options?: PayPalOptions): PaymentAdapter
+
+// @tresen/core/stripe
+interface StripeError {
+  type?: string | undefined
+  code?: string | undefined
+  message?: string | undefined
+}
+
+interface IntentResult {
+  paymentIntent?: { status: string } | undefined
+  error?: StripeError | undefined
+}
+
+interface StripeActions {
+  handleNextAction(options: { clientSecret: string }): Promise<IntentResult>
+  confirmCardPayment(clientSecret: string): Promise<IntentResult>
+}
+
+interface StripeCardOptions {
+  stripe: StripeActions
+  wallet?: 'apple_pay' | 'google_pay'
+  createPaymentMethod(customer: Customer, cart: Cart):
+    Promise<{ paymentMethod?: { id: string } | undefined; error?: StripeError | undefined }>
+}
+declare function stripeCard(options: StripeCardOptions): PaymentAdapter
 ```
 
-The PayPal adapter will add the action `redirect` and the option `allowedPaymentHosts`.
+The PayPal adapter checks the approval URL. The `sandbox` option selects the test host.
 
 ### Transport and cart
 
@@ -243,13 +293,15 @@ Core creates all revisions locally with `randomId()`. The Store API supplies non
 - When creating a session, generate `Session.cartRevision`. Expose it as `Cart.revision` across reloads. Before each item mutation, rotate it even if delivery later becomes uncertain. Also rotate it on observed external item changes.
 - When reserving an attempt, copy the reviewed cart revision into `attempt.revision`. Keep it fixed until that attempt ends.
 
-Nuxt supplies `useTresenCart()`, `useTresenCheckout()`, `useTresenOrder()` and `useTresenCard()` per application. Keep credentials outside SSR payloads. Share transactional session storage across tabs. When another tab changes the session or the page becomes visible, reread shared state. Ignore a change of the token alone, because every read renews it. Otherwise two tabs refresh each other forever.
+Nuxt supplies `useTresenCart()`, `useTresenCheckout()`, `useTresenOrder()`, `useTresenCard()` and `useTresenWallet()` per application. Keep credentials outside SSR payloads. Share transactional session storage across tabs. When another tab changes the session or the page becomes visible, reread shared state. Ignore a change of the token alone, because every read renews it. Otherwise two tabs refresh each other forever.
 
 ## 3. Checkout state machine
 
 **Uncertainty never authorizes another payment.**
 
-The minimum WooCommerce version is **11.3.1**. Before submission, read the installed version from `status.php`. If missing, malformed or older, return a `protocol` error without posting. Never rely on repeat submissions returning an existing order.
+The minimum WooCommerce version is **11.3.1**. Before submission, read `GET /wp-json/tresen/v1/version`. It returns `woocommerce`, `plugin` and `protocol`.
+Require the integer protocol `1`. A missing, malformed or lower value gives `plugin-too-old`. A higher integer gives `plugin-too-new`.
+Stop before the checkout POST if either the protocol or the WooCommerce version fails the check. Never rely on repeat submissions returning an existing order.
 
 | State or event | Required behaviour |
 |---|---|
@@ -259,9 +311,10 @@ The minimum WooCommerce version is **11.3.1**. Before submission, read the insta
 | `submitting` | Atomically reserve the matching revision with a unique attempt ID and gateway. If storage fails or another attempt exists, stop. Send one checkout POST, but only with the token of the session that holds this attempt. |
 | The server has no order for the attempt | Release only the matching attempt. Return a structured error and enter `error`. |
 | Order reference received | Before verification, challenge or redirect, persist it alongside the shared attempt. If that fails, continue, because the stored attempt ID also leads to the order. |
+| `redirect` | Open the approved PayPal URL in the same tab. Keep the cart locked until verification. |
 | `challenging` | Execute the validated action once. |
 | `verifying` | Poll the status endpoint within a fixed budget. Verify every challenge result. |
-| `declined`, or an error with a payable order | Ask Stripe to cancel the payment. Release the attempt only if Stripe confirms it. |
+| `declined`, or an error with a payable order | Ask the payment provider to cancel. Check the result before releasing the attempt. |
 | `completed` with a `pending` order | Ask Stripe for the result and finish the order. |
 | Other `pending` | Keep the lock and credentials. Offer `recover()` and `cancel()`. |
 | `unknown` | Keep the lock. Offer `recover()`. |
@@ -298,7 +351,7 @@ Stripe does not empty the cart after 3D Secure, because its confirmation runs wi
 
 ## 4. Payment adapters
 
-Export adapters through optional core subpaths. Start with bank transfer (`bacs`). For order-received URLs and any URL outside the gateway allowlist, skip navigation and verify without a redirect error. Only follow absolute HTTPS URLs with an exact configured gateway host, no credentials and the default port.
+Export adapters through optional core subpaths. Bank transfer (`bacs`) goes straight to verification. PayPal accepts only an HTTPS approval URL on its selected host. It checks the path, token, port and credentials. For any other URL, skip navigation and verify the order.
 
 For Stripe cards (`stripe`), inject a narrow Stripe.js interface. Nuxt owns loading, mounting and disposal. After a loading timeout, accept late SDK success. Use deferred payment methods and one response parser. Run `handleNextAction` for 3D Secure. If the intent still requires action (`requires_action`), call `confirmCardPayment` once. On network errors or ambiguous SDK failures, reject `run()` and verify under lock. Never persist intent secrets.
 
@@ -327,8 +380,8 @@ Load one MU plugin, `tresen.php`. At initialization, it validates the origins an
 - `cors.php` adds the exact origins to the list of WordPress. WooCommerce answers preflights, sets `Vary: Origin` and exposes `Cart-Token` itself, so Tresen does not repeat that. Without a valid cart token, WooCommerce accepts only listed origins.
 - `returns.php` marks orders whose request comes from a listed origin, because the checkout block on WordPress also uses the Store API. It routes order-received returns of marked orders to the configured frontend with the reference in the URL fragment. Preserve gateway callbacks and original URLs for missing orders.
 - `attempts.php` registers every checkout request in the options table and answers `POST /tresen/v1/attempt`. The daily session cleanup of WooCommerce deletes entries after 30 days, and entries without an order after one day. Everybody can create such entries, so a shop with much traffic limits the rate of this route and of the checkout route in its web server.
-- `stripe.php` adds `POST /tresen/v1/order/confirm` and `/cancel`. Without them, an order waits at least two minutes after 3D Secure, because the gateway delays its webhook. Both routes need the order key, hold the payment lock of the gateway and trust only the answer of Stripe. If Stripe gives no clear answer, both return `503`, so the client does not trust the status of the order. Before the client reports `failed` or `cancelled`, it asks `/confirm`. If the merchant cancelled the order, `/confirm` also ends the open payment at Stripe. If Stripe already has the money, the order counts as paid, and the merchant can issue a refund. The routes are in `payments.php`, and each gateway has its own functions.
-- `status.php` exposes the installed WooCommerce version separately from protected order lookup. Accept credentials in the request body. Compare keys with `hash_equals`. For unknown orders and incorrect credentials, return identical `404` responses. Set `Cache-Control: no-store`. Return status, gateway, payment requirement, conflicting evidence and the total in the money format of the Store API. A shop PHP filter may add fields such as line items. Exclude personal data.
+- `payments.php` adds `POST /tresen/v1/order/confirm` and `/cancel`. It calls `stripe.php` or `paypal.php` for the order’s gateway. Without them, an order waits at least two minutes after 3D Secure, because the gateway delays its webhook. Both routes need the order key. For Stripe, they hold the payment lock of the gateway and trust only the answer of Stripe. If Stripe gives no clear answer, both return `503`, so the client does not trust the status of the order. Before the client reports `failed` or `cancelled`, it asks `/confirm`. If the merchant cancelled the order, `/confirm` also ends the open payment at Stripe. If Stripe already has the money, the order counts as paid, and the merchant can issue a refund.
+- `status.php` exposes the plugin version, protocol and WooCommerce version separately from protected order lookup. Accept credentials in the request body. Compare keys with `hash_equals`. For unknown orders and incorrect credentials, return identical `404` responses. Set `Cache-Control: no-store`. Return status, gateway, payment requirement, conflicting evidence and the total in the money format of the Store API. A shop PHP filter may add fields such as line items. Exclude personal data.
 
 CORS never replaces authentication. Keep credentials and request bodies out of logs.
 
@@ -336,13 +389,13 @@ CORS never replaces authentication. Keep credentials and request bodies out of l
 
 - **Vitest** covers lazy bootstrap, caching, response validation, untrusted messages, money precision, revision rotation, token ordering, queue recovery, stale quantities and cart summaries. Test version gating, both total directions, simultaneous tabs, blocked storage, duplicate clicks, late responses, recovery branches, marker-only returns, payment-state mapping, order-received URLs, malicious redirects and SDK lifecycle.
 - **PHPUnit** covers configuration, CORS, callback precedence, version reporting, authorization, uniform errors, totals and filter extensions.
-- **Container contracts** pin WordPress, database and WooCommerce images. Run the MU plugins on 11.3.1 and 11.4.1 with synthetic runtime data. Exercise guest sessions, shipping, coupons, bank transfer, verification, locks and session conflicts. Assert server rejection of increases. Drop the POST response and call `recover()` without replay. Check reusable orders and empty carts. Fail CI on unavailable probes or drift in payloads, arguments, nested schemas, enums or gateways.
+- **Container contracts** pin WordPress, database and WooCommerce images. Run the MU plugin on 11.3.1 and 11.4.1 with synthetic runtime data. Exercise guest sessions, shipping, coupons, bank transfer, verification, locks and session conflicts. Assert server rejection of increases. Drop the POST response and call `recover()` without replay. Check reusable orders and empty carts. Fail CI on unavailable probes or drift in payloads, arguments, nested schemas, enums or gateways.
 - **Stripe** runs with the real gateway plugin. In CI, `stripe-fake.php` answers instead of Stripe, so the tests need no account. With test keys, `pnpm test:stripe` runs the same tests against the Stripe sandbox.
 - **Browser** tests run the example shop in Chromium. `pnpm test:nuxt` covers bank transfer, two tabs, a lost reply, a changed total and the return link. `pnpm test:nuxt:stripe` also pays in the Stripe sandbox and covers a declined card and the 3D Secure dialog with approval, failure, cancellation and a reload.
 
 ## 7. Build sequence
 
-Each stage adds a required CI check. Keep earlier checks running. Package paths start under `packages/`.
+CI runs the checks that need no payment account. Run the sandbox checks separately. Package paths start under `packages/`.
 
 | Stage | Files | Acceptance | Proposed command |
 |---|---|---|---|

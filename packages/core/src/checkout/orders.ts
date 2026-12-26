@@ -17,7 +17,7 @@ export interface OrderStatus {
 }
 
 export interface Orders {
-  /** Fails unless the shop runs a supported WooCommerce version and the plugin registers attempts. */
+  /** Fails unless the shop runs a supported WooCommerce version and a compatible plugin protocol. */
   checkVersion(): Promise<Result<string>>
   /** Reads one order. An unknown order and a wrong key give the same error. */
   read(ref: OrderRef): Promise<Result<OrderStatus>>
@@ -40,6 +40,7 @@ export interface AttemptStatus {
   ref: OrderRef | null
 }
 
+const PROTOCOL = 1
 const MINIMUM = [11, 3, 1] as const
 const VERSION = /^(\d+)\.(\d+)(?:\.(\d+))?$/
 const TIMEOUT_MS = 10_000
@@ -53,11 +54,14 @@ function isSupported([major = 0, minor = 0, patch = 0]: number[]): boolean {
 }
 
 function parseVersion(body: unknown): Result<string> {
-  const version = isRecord(body) ? body.woocommerce : undefined
+  if (!isRecord(body) || typeof body.protocol !== 'number' || !Number.isSafeInteger(body.protocol) || body.protocol < PROTOCOL) {
+    return fail('protocol', 'plugin-too-old')
+  }
+  if (body.protocol > PROTOCOL) return fail('protocol', 'plugin-too-new')
+
+  const version = body.woocommerce
   const parts = typeof version === 'string' ? VERSION.exec(version) : null
   if (!parts) return fail('protocol', 'woocommerce-version-unknown')
-  // Without the registry, a lost order would look like an order that never arrived.
-  if (!isRecord(body) || body.attempts !== true) return fail('protocol', 'plugin-too-old')
   return isSupported(parts.slice(1).map((part) => Number(part ?? 0)))
     ? ok(parts[0])
     : fail('protocol', 'woocommerce-too-old')

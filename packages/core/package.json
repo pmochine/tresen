@@ -1,6 +1,6 @@
 {
   "name": "@tresen/core",
-  "version": "0.0.0",
+  "version": "0.1.0-alpha.1",
   "description": "Framework-independent headless checkout core for WooCommerce",
   "license": "MIT",
   "type": "module",

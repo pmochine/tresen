@@ -12,6 +12,8 @@ export const formatGross = ({ net, tax }: Amount): string =>
 const TEXTS: Record<string, string> = {
   'cart-changed': 'Your cart changed in the meantime. Please look at it again and confirm once more.',
   'total-changed': 'The total changed. Please look at it again and confirm once more.',
+  'plugin-too-old': 'The shop needs a newer checkout plugin. Your order was not sent.',
+  'plugin-too-new': 'The shop needs a newer checkout app. Your order was not sent.',
   'attempt-open': 'A payment is still open. Finish or cancel it first.',
   'gateway-unavailable': 'This payment method is not available.',
   'shipping-not-selected': 'Please choose a shipping method.',

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import plugin from '../../packages/wp/package.json' with { type: 'json' }
 import { bankTransfer } from '../../packages/core/src/payments/bacs.ts'
 import { control, filled, fixture, fixtureState, isCheckout, ORIGIN, SHOP, value } from './shop.ts'
 
@@ -199,7 +200,7 @@ describe('order status', () => {
 
   it('reports the installed version', async () => {
     const response = await fetch(`${SHOP}/wp-json/tresen/v1/version`)
-    expect(await response.json()).toEqual({ woocommerce: process.env.WOO_VERSION, attempts: true })
+    expect(await response.json()).toEqual({ woocommerce: process.env.WOO_VERSION, protocol: 1, plugin: plugin.version })
     expect(response.headers.get('Cache-Control')).toContain('no-store')
   })
 

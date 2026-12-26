@@ -7,6 +7,7 @@ use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use PHPUnit\Framework\TestCase;
 
+use const Tresen\PLUGIN_VERSION;
 use function Tresen\register_status;
 
 #[RunTestsInSeparateProcesses]
@@ -35,8 +36,20 @@ final class StatusTest extends TestCase
     {
         define('WC_VERSION', '11.4.1');
         $response = Fake::$routes['tresen/v1/version']['callback']();
-        self::assertSame(['woocommerce' => '11.4.1', 'attempts' => true], $response->data);
+        self::assertSame(['woocommerce' => '11.4.1', 'protocol' => 1, 'plugin' => PLUGIN_VERSION], $response->data);
         self::assertSame('no-store', $response->headers['Cache-Control']);
+    }
+
+    public function test_plugin_header_and_packages_share_one_version(): void
+    {
+        $packages = dirname(__DIR__, 2);
+        $plugin = file_get_contents("$packages/wp/tresen.php");
+        self::assertSame(1, preg_match('/^ \* Version: (\S+)$/m', $plugin, $header));
+        self::assertSame(PLUGIN_VERSION, $header[1]);
+        foreach (['core', 'nuxt', 'wp'] as $name) {
+            $manifest = json_decode(file_get_contents("$packages/$name/package.json"), true, flags: JSON_THROW_ON_ERROR);
+            self::assertSame(PLUGIN_VERSION, $manifest['version'], $name);
+        }
     }
 
     public function test_describes_an_order_without_personal_data(): void

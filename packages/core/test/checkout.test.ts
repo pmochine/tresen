@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import plugin from '../../wp/package.json' with { type: 'json' }
 import type { Cart, Customer } from '../src/cart.ts'
 import type { CheckoutState, PaymentAdapter } from '../src/checkout/checkout.ts'
 import { createClient } from '../src/client.ts'
@@ -22,7 +23,7 @@ const failure = (code: string, status: number, data: object = {}) => json({ code
 function shop() {
   const server = {
     version: '11.4.1' as unknown,
-    registers: true,
+    protocol: 1 as unknown,
     quantity: 2,
     total: '1500',
     cart: {} as Record<string, unknown>,
@@ -58,7 +59,7 @@ function shop() {
     const replaced = server.routes[route]
     if (replaced) return replaced()
     switch (route) {
-      case 'GET /tresen/version': return json({ woocommerce: server.version, attempts: server.registers })
+      case 'GET /tresen/version': return json({ woocommerce: server.version, protocol: server.protocol, plugin: plugin.version })
       case 'POST /tresen/attempt': return json(server.known)
       case 'POST /tresen/order/confirm':
       case 'POST /tresen/order/cancel':
@@ -245,10 +246,13 @@ describe('submit', () => {
     expect(await attempt()).toBeUndefined()
   })
 
-  it('orders nothing without the attempt registry', async () => {
+  it.each([
+    [undefined, 'plugin-too-old'], [null, 'plugin-too-old'], [true, 'plugin-too-old'],
+    ['1', 'plugin-too-old'], [1.5, 'plugin-too-old'], [0, 'plugin-too-old'], [2, 'plugin-too-new'],
+  ])('orders nothing with plugin protocol %s', async (protocol, code) => {
     const { submit, server } = setup()
-    server.registers = false
-    expect(await submit()).toMatchObject({ ok: false, error: { code: 'plugin-too-old', delivery: 'not-sent' } })
+    server.protocol = protocol
+    expect(await submit()).toMatchObject({ ok: false, error: { kind: 'protocol', code, delivery: 'not-sent' } })
     expect(server.posts).toHaveLength(0)
   })
 

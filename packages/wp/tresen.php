@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Tresen
  * Description: Backend part of the Tresen headless checkout for WooCommerce.
- * Version: 0.0.0
+ * Version: 0.1.0-alpha.1
  * Requires PHP: 8.2
  * License: MIT
  *

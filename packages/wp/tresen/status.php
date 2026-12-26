@@ -9,6 +9,8 @@ use WC_Order;
 use WP_REST_Request;
 use WP_REST_Response;
 
+const PLUGIN_VERSION = '0.1.0-alpha.1';
+
 function register_status(): void
 {
     add_action('rest_api_init', static function (): void {
@@ -31,7 +33,7 @@ function version_response(): WP_REST_Response
     $version = woocommerce_version();
     return $version === null
         ? respond(503, ['code' => 'tresen_woocommerce_missing', 'message' => 'WooCommerce is not active.'])
-        : respond(200, ['woocommerce' => $version, 'attempts' => true]);
+        : respond(200, ['woocommerce' => $version, 'protocol' => 1, 'plugin' => PLUGIN_VERSION]);
 }
 
 /**

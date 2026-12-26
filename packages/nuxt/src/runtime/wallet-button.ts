@@ -228,6 +228,7 @@ export function createWalletButton({ stripe, cart, approve, report, locale, elem
     if (confirming) return event.reject()
     // An open wallet covers the button, so this sheet closed without an event.
     closeSheet()
+    refreshPage()
     if (failed || updating || !current || current.revision !== displayed.revision
       || current.total.amount !== displayed.total.amount || current.total.currency !== displayed.total.currency
       || current.total.minorUnit !== displayed.total.minorUnit) return event.reject()
@@ -252,6 +253,8 @@ export function createWalletButton({ stripe, cart, approve, report, locale, elem
     const findRates = async ({ country, state, postal_code: postcode, city }: ShippingAddressChange['address']) => {
       const refused = (result: Result<Cart>) => !result.ok && result.error.kind === 'validation'
       const full = await express.destination({ country, state, postcode, city })
+      // Another address in this country can have a state that WooCommerce knows.
+      if (full.ok && state) refusedStates.delete(country)
       if (!refused(full)) return full
       if (state) {
         const stateless = await express.destination({ country, postcode, city })

@@ -2,7 +2,7 @@ import type { Amount, Money, TresenError } from '@tresen/core'
 
 /** Gives the exact decimal text to the formatter, so no floating point number is involved. */
 export const formatMinor = (amount: number, currency: string, minorUnit: number): string =>
-  new Intl.NumberFormat('en-IE', { style: 'currency', currency }).format(`${amount}E-${minorUnit}` as `${number}`)
+  new Intl.NumberFormat('en-IE', { style: 'currency', currency, minimumFractionDigits: minorUnit, maximumFractionDigits: minorUnit }).format(`${amount}E-${minorUnit}` as `${number}`)
 
 export const formatMoney = ({ amount, currency, minorUnit }: Money): string => formatMinor(amount, currency, minorUnit)
 

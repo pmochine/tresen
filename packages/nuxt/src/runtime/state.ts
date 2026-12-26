@@ -84,7 +84,14 @@ export function createState(browser: Browser | null) {
     },
     checkout: {
       state, open, outcome, error: checkoutError,
-      submit: (input: CheckoutInput) => run(() => need().client.checkout.submit(input)),
+      submit: ({ customer, payment, reviewed }: CheckoutInput) => {
+        // The page can change these objects while `run` reads the storage. Copies also work for reactive objects.
+        const input = {
+          customer: { billing: { ...customer.billing }, shipping: { ...customer.shipping } }, payment,
+          reviewed: { revision: reviewed.revision, total: { ...reviewed.total } },
+        }
+        return run(() => need().client.checkout.submit(input))
+      },
       recover: () => run(() => need().client.checkout.recover()),
       cancel: () => run(() => need().client.checkout.cancel()),
     },

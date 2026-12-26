@@ -264,6 +264,26 @@ describe('express wallet', () => {
     expect(approve).toHaveBeenCalledOnce()
   })
 
+  it('shows the new total after a lost close event and a changed cart', async () => {
+    const { page, wallet, click, elements } = expressSetup()
+    await click()
+    page.cart = cartOf(2500, 'r2')
+    wallet?.update()
+    expect((await click()).reject).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(elements.update).toHaveBeenCalledWith({ amount: 2500, currency: 'eur' }))
+    expect((await click()).resolve).toHaveBeenCalledOnce()
+  })
+
+  it('keeps a state again after WooCommerce accepted one', async () => {
+    const { change, click, confirm, destination, approve } = expressSetup()
+    await click()
+    destination.mockResolvedValueOnce({ ok: false, error: { kind: 'validation', code: 'rest_invalid_param' } })
+    await change('shippingaddresschange', { state: 'BE' }).done
+    await change('shippingaddresschange', { state: 'DE-BE' }).done
+    await confirm()
+    expect(approve.mock.calls[0]?.[0].customer?.billing).toHaveProperty('state')
+  })
+
   it.each([{ needsShipping: false }, { packages: [] }, { packages: [0, 1] }, { rates: [] }])(
     'rejects a click for a cart without a usable shipping option (%j)', async (override) => {
       const { page, click, confirm, approve } = expressSetup()

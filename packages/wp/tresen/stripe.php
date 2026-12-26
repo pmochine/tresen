@@ -192,7 +192,8 @@ function watch_stripe(string $attempt): void
     }, 10, 2);
     add_action('http_api_debug', static function (mixed $response, string $context, string $class, array $arguments, string $url) use ($attempt, $pays): void {
         if ($pays($arguments, $url)) {
-            $clear = !is_wp_error($response) && (int) wp_remote_retrieve_response_code($response) < 500 && wp_remote_retrieve_body($response) !== '';
+            $clear = !is_wp_error($response) && (int) wp_remote_retrieve_response_code($response) < 500
+                && is_object(json_decode(wp_remote_retrieve_body($response)));
             $clear ? move_attempt($attempt, 'asking', 'started') : move_attempt($attempt, 'started', 'asking');
         }
     }, 10, 5);

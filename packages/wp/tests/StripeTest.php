@@ -269,6 +269,7 @@ final class StripeTest extends TestCase
         yield 'timeout' => [new WP_Error('http_request_failed'), 'POST', $url, 503];
         yield 'server error' => [['status' => 500, 'body' => '{}'], 'POST', $url, 503];
         yield 'empty' => [['status' => 200, 'body' => ''], 'POST', "{$url}/pi_1/confirm", 503];
+        yield 'cut off' => [['status' => 200, 'body' => '{"id":'], 'POST', $url, 503];
         yield 'declined' => [['status' => 402, 'body' => '{}'], 'POST', $url, 200];
         yield 'only a question' => [new WP_Error('http_request_failed'), 'GET', $url, 200];
         yield 'another service' => [new WP_Error('http_request_failed'), 'POST', 'https://example.com/', 200];

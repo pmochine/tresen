@@ -360,6 +360,20 @@ final class PayPalTest extends TestCase
         yield 'never arrived' => ['APPROVED', null, 'failed', 'closed'];
     }
 
+    public function test_waits_if_a_completed_payment_has_no_capture(): void
+    {
+        $this->capture();
+        $this->answer(new WP_Error('http_request_failed'));
+        Fake::$orders[7]->update_status('failed');
+        $this->age(61);
+        PPCP::$status = 'COMPLETED';
+        self::assertSame(503, $this->call('confirm')->status);
+        self::assertSame('doubtful', ticket_state(self::ID));
+        $this->age(61);
+        PPCP::$capture = 'COMPLETED';
+        self::assertSame('processing', $this->call('confirm')->data['status']);
+    }
+
     public function test_waits_if_paypal_does_not_answer(): void
     {
         $this->capture();

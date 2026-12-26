@@ -1,5 +1,6 @@
-import type { Cart, CheckoutState, Client, Outcome, Result, Session, TresenError } from '@tresen/core'
+import type { Cart, CheckoutInput, CheckoutState, Client, Outcome, Result, Session, TresenError } from '@tresen/core'
 import { describe, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
 import { createState } from '../src/runtime/state.ts'
 
 const cart = (revision: string) => ({ revision, items: [] }) as unknown as Cart
@@ -12,7 +13,7 @@ function setup(session: Session | null = stored) {
   const api = { get: vi.fn(async (): Promise<Result<Cart>> => good(cart('server'))), add: vi.fn(async (): Promise<Result<Cart>> => good(cart('added'))) }
   let report: (state: CheckoutState) => void = () => {}
   const checkout = {
-    submit: vi.fn(async (): Promise<Result<Outcome>> => good({ state: 'unknown' })),
+    submit: vi.fn(async (_input: CheckoutInput): Promise<Result<Outcome>> => good({ state: 'unknown' })),
     recover: vi.fn(async (): Promise<Result<Outcome | null>> => good(null)),
     verify: vi.fn(async (): Promise<Result<Outcome>> => good({ state: 'check-email' })),
     subscribe: (listener: typeof report) => { report = listener; return () => {} },
@@ -22,6 +23,11 @@ function setup(session: Session | null = stored) {
   const state = createState({ client, orders, storage: { read: async () => page.session, compareAndSet: async () => true } })
   return { page, api, checkout, orders, state, report: (next: CheckoutState) => report(next) }
 }
+
+const order = () => ({
+  customer: { billing: { email: 'a@example.com' }, shipping: {} }, payment: { gateway: 'bacs' },
+  reviewed: { revision: 'c', total: { amount: 1500, currency: 'EUR', minorUnit: 2 } },
+}) as unknown as CheckoutInput
 
 describe('state', () => {
   it('has no cart on the server and refuses to act there', async () => {
@@ -68,12 +74,23 @@ describe('state', () => {
 
   it('keeps the result of the first click when a second one is refused', async () => {
     const { state, checkout } = setup()
-    const input = {} as Parameters<typeof state.checkout.submit>[0]
-    await state.checkout.submit(input)
+    await state.checkout.submit(order())
     checkout.submit.mockResolvedValueOnce(bad('checkout-active'))
-    await state.checkout.submit(input)
+    await state.checkout.submit(order())
     expect(state.checkout.outcome.value).toEqual({ state: 'unknown' })
     expect(state.checkout.error.value).toBeNull()
+  })
+
+  it('orders with the data from the moment of the click', async () => {
+    const { state, checkout } = setup()
+    const input = reactive(order())
+    const result = state.checkout.submit(input)
+    input.reviewed.total.amount = 1501 as Cart['total']['amount']
+    input.customer.billing.email = 'b@example.com'
+    await result
+    const [sent] = checkout.submit.mock.calls[0]!
+    expect(sent).toEqual(order())
+    expect(structuredClone(sent.customer)).toEqual(order().customer)
   })
 
   it('remembers an order of another tab before the checkout ends it', async () => {

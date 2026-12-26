@@ -22,7 +22,7 @@ const UNPAID = ['pending', 'failed', 'checkout-draft'];
 const PAYPAL_UNSETTLED = [...UNPAID, 'cancelled'];
 /** The ID of an attempt has no underscore, so nobody can read these entries through the attempt route. */
 const PAYPAL_TICKET = 'paypal_';
-const PAYPAL_CAPTURE = '~/v2/checkout/orders/([A-Z0-9]+)/(?:capture|authorize)/?$~D';
+const PAYPAL_CAPTURE = '~/v2/checkout/orders/([A-Z0-9]+)/(?:capture|authorize)/?(?:\?.*)?$~D';
 
 /**
  * PayPal cannot end an order that nobody paid, so an old PayPal tab can pay for a cancelled
@@ -383,6 +383,9 @@ function settle_ticket(WC_Order $order, string $id): bool
                 }
             }
             $next = 'finished';
+        } elseif ($paypal !== null && $paypal->status()->is('COMPLETED') && captures($paypal) === []) {
+            // A completed order has a capture, so this answer is not complete.
+            return false;
         } else {
             $next = $paypal === null || $paypal->status()->is('COMPLETED') ? 'closed' : 'started';
         }
@@ -415,13 +418,21 @@ function paypal_order(string $id): ?object
     }
 }
 
+/** @return list<object> */
+function captures(object $paypal): array
+{
+    $captures = [];
+    foreach ($paypal->purchase_units() as $unit) {
+        array_push($captures, ...array_values($unit->payments()?->captures() ?? []));
+    }
+    return $captures;
+}
+
 function has_money(object $paypal): bool
 {
-    foreach ($paypal->purchase_units() as $unit) {
-        foreach ($unit->payments()?->captures() ?? [] as $capture) {
-            if ($capture->status()->is('COMPLETED') || $capture->status()->is('PENDING') || $capture->status()->is('PARTIALLY_REFUNDED')) {
-                return true;
-            }
+    foreach (captures($paypal) as $capture) {
+        if ($capture->status()->is('COMPLETED') || $capture->status()->is('PENDING') || $capture->status()->is('PARTIALLY_REFUNDED')) {
+            return true;
         }
     }
     return false;

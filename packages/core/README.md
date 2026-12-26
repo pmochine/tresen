@@ -142,9 +142,14 @@ A successful call gives you an outcome. Check its `state` before showing a recei
 | `pending` | The order exists. Check again with `recover()`. Keep payment locked. |
 | `unknown` | The result is unclear. Keep payment locked. Recover or ask the shop to investigate. |
 | `failed` | Explain the failure. Let the customer choose whether to try again. |
-| `cancelled` | Show the cancellation. The customer can start again. |
+| `cancelled` | Show the cancellation. If `serverMessage` is set, show it too. The customer can start again. |
 | `refunded` | Show the refund. Do not ship. |
 | `check-email` | The order is gone. Ask the customer to check their email or contact the shop before ordering again. |
+
+A payment gateway can refuse an order without a failed payment. For example, the
+WooCommerce Stripe gateway can refuse a second order with the same email address and cart
+after the first one was paid. Core then returns `cancelled` with the reason in `serverMessage`.
+Show this text, because the customer may not need to pay again.
 
 For an open payment, `checkout.cancel()` asks the provider to stop it.
 Check the returned outcome. A cancellation request can still return `paid`.

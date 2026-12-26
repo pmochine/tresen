@@ -8,10 +8,38 @@ test('orders with a bank transfer and still knows the order after a reload', asy
   await page.getByLabel('Bank transfer').check()
   await pay(page)
   await expect(result(page)).toHaveAttribute('data-state', 'awaiting-transfer')
+  await expect(page.getByTestId('transfer')).toContainText('as the reference')
   await page.reload()
   await expect(result(page)).toHaveAttribute('data-state', 'awaiting-transfer')
   expect(await session(page)).toBeNull()
   expect(problems).toEqual([])
+})
+
+test('shows the order before the payment and orders only after a click', async ({ page }) => {
+  await toPayment(page)
+  await expect(page.getByTestId('summary')).toContainText('1 × Tea')
+  await expect(page.getByTestId('summary')).toContainText('Shipping')
+  await page.getByLabel('Bank transfer').check()
+  const before = (await control()).orders.length
+  await page.getByRole('button', { name: 'Change the address' }).click()
+  await page.getByLabel('Street').fill('Street 2')
+  await page.getByLabel('Street').press('Enter')
+  await expect(page.getByText('Street 2')).toBeVisible()
+  await page.getByLabel('Bank transfer').press('Enter')
+  await page.waitForTimeout(1_000)
+  expect((await control()).orders).toHaveLength(before)
+})
+
+test('names the wrong postcode and keeps the address after a visit to the products', async ({ page }) => {
+  await toPayment(page)
+  await page.getByRole('button', { name: 'Change the address' }).click()
+  await page.getByLabel('City').fill('Hamburg')
+  await page.getByLabel('Postcode').fill('1')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByRole('alert')).toContainText(/postcode/i)
+  await page.getByRole('link', { name: 'Tresen example shop' }).click()
+  await page.getByRole('link', { name: 'Go to the checkout' }).click()
+  await expect(page.getByLabel('City')).toHaveValue('Hamburg')
 })
 
 test('two tabs show the same cart and do not refresh each other forever', async ({ page, context }) => {
@@ -58,6 +86,7 @@ test('asks again if the total rose', async ({ page }) => {
   const before = (await control({ price: { id: tea?.id, value: '14.90' } })).orders.length
   await pay(page)
   await expect(page.getByTestId('problem')).toContainText('The total changed')
+  await expect(page.getByTestId('problem')).toBeInViewport()
   expect((await control({ price: { id: tea?.id, value: '11.90' } })).orders).toHaveLength(before)
 })
 

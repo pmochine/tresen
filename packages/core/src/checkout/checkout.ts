@@ -25,7 +25,10 @@ export type PaymentAction =
 export interface PaymentAdapter {
   /** The ID of the payment gateway in WooCommerce. */
   readonly gateway: string
-  /** Has up to 120 seconds before the order leaves. It must not call the cart, because checkout holds the queue. */
+  /**
+   * Has up to 120 seconds before the order leaves. It must not call the cart, because checkout holds the queue.
+   * It must not move money, because checkout ignores a late answer.
+   */
   prepare(customer: Customer, cart: Cart): Promise<Result<PaymentData>>
   /** Reads the answer of the gateway. Without this method, the checkout only verifies the order. */
   interpret?(result: PaymentResult, orderId: number): PaymentAction
@@ -206,7 +209,9 @@ export function createCheckout(
     if (isFinal(outcome)) {
       await finish(sessionId, attempt, outcome)
       const serverMessage = failure?.error.serverMessage
-      return ok(outcome.state === 'failed' && serverMessage ? { ...outcome, serverMessage } : outcome)
+      // A gateway can refuse an order without a failed payment. Then the order ends as cancelled.
+      const refused = outcome.state === 'failed' || outcome.state === 'cancelled'
+      return ok(refused && serverMessage ? { ...outcome, serverMessage } : outcome)
     }
     if (untouched && isChargeless(attempt.gateway)) {
       await reopen(sessionId, attempt)

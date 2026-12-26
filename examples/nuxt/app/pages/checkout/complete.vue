@@ -34,11 +34,18 @@ onMounted(check)
       <dt>Order</dt><dd>{{ outcome.orderId }}</dd>
       <dt>Total</dt><dd>{{ formatMoney(outcome.total) }}</dd>
     </dl>
+    <p v-if="outcome.state === 'awaiting-transfer'" data-test="transfer">
+      Please transfer {{ formatMoney(outcome.total) }} and use “Order {{ outcome.orderId }}” as the reference.
+      This test shop has no bank account, so do not send money. A real shop shows its IBAN here.
+    </p>
     <p v-if="outcome.state === 'pending' || outcome.state === 'unknown'">
       <button @click="check">Check again</button>
     </p>
   </template>
-  <p v-if="!loading && (!known || !outcome || outcome.state === 'pending' || outcome.state === 'unknown')">
+  <p v-if="!loading && outcome && (outcome.state === 'pending' || outcome.state === 'unknown')">
+    <NuxtLink to="/checkout" class="button">Finish or cancel the payment</NuxtLink>
+  </p>
+  <p v-else-if="!loading && (!known || !outcome)">
     <NuxtLink to="/checkout">Go to the checkout</NuxtLink>
   </p>
   <p><NuxtLink to="/">Back to the products</NuxtLink></p>

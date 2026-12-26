@@ -8,7 +8,7 @@ $options = [
     'woocommerce_store_address' => 'Street 1', 'woocommerce_store_city' => 'Town', 'woocommerce_store_postcode' => '12345',
     'woocommerce_default_country' => 'DE:DE-BE', 'woocommerce_currency' => 'EUR', 'woocommerce_price_num_decimals' => '2',
     'woocommerce_coming_soon' => 'no', 'woocommerce_enable_guest_checkout' => 'yes',
-    'woocommerce_calc_taxes' => 'yes', 'woocommerce_prices_include_tax' => 'yes', 'woocommerce_tax_based_on' => 'shipping',
+    'woocommerce_calc_taxes' => 'yes', 'woocommerce_prices_include_tax' => 'yes', 'woocommerce_tax_display_shop' => 'incl', 'woocommerce_tax_based_on' => 'shipping',
     'woocommerce_bacs_settings' => ['enabled' => 'yes', 'title' => 'Bank transfer'],
 ];
 foreach ($options as $name => $value) {
@@ -43,9 +43,9 @@ $zone = new WC_Shipping_Zone();
 $zone->set_zone_name('Germany');
 $zone->add_location('DE', 'country');
 $zone->save();
-foreach (['5.00', '12.00'] as $cost) {
+foreach (['Standard' => '5.00', 'Express' => '12.00'] as $title => $cost) {
     $instance = $zone->add_shipping_method('flat_rate');
-    update_option("woocommerce_flat_rate_{$instance}_settings", ['title' => "Parcel {$cost}", 'cost' => $cost, 'tax_status' => 'taxable']);
+    update_option("woocommerce_flat_rate_{$instance}_settings", ['title' => $title, 'cost' => $cost, 'tax_status' => 'taxable']);
 }
 
 $product = static function (string $name, bool $virtual, ?int $stock = null): int {

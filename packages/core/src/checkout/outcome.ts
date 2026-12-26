@@ -53,7 +53,7 @@ export function interpretOrder(order: OrderStatus, gateway?: string): Outcome {
     return { state: isOffline(order.gateway) ? 'awaiting-transfer' : 'on-hold', ...verified }
   }
   if (order.status === 'pending') return { state: 'pending', ...verified }
-  return order.status !== 'checkout-draft' && order.hasPaymentDate && !order.needsPayment
+  return !['checkout-draft', 'trash'].includes(order.status) && order.hasPaymentDate && !order.needsPayment
     ? { state: 'paid', ...verified }
     : unknown
 }

@@ -5,10 +5,15 @@ import { expect, it } from 'vitest'
 import * as Vue from 'vue'
 import { compileTemplate, parse } from 'vue/compiler-sfc'
 import { renderToString } from 'vue/server-renderer'
+import { decodeHtmlEntities } from '@tresen/core'
 import { explain } from '../../../examples/nuxt/app/utils/format.ts'
 
 it('shows server messages as decoded text and explains a damaged session', () => {
   expect(explain({ kind: 'validation', code: 'coupon', serverMessage: 'Coupon &quot;?&quot;' })).toBe('Coupon "?"')
+  expect(explain({
+    kind: 'validation', code: 'rest_invalid_param', serverMessage: 'Invalid parameter(s): billing_address, shipping_address',
+    fields: { billing_address: 'The postcode is not valid.', shipping_address: 'The postcode is not valid.' },
+  })).toBe('The postcode is not valid.')
   expect(explain({ kind: 'session', code: 'session-damaged' })).toMatch(/saved checkout.*damaged/i)
 })
 
@@ -47,9 +52,12 @@ it('shows only the express wallet before address entry and only the regular wall
     render,
     components: { WalletButtons, NuxtLink: () => Vue.h('a'), CardField: () => Vue.h('div') },
     setup: () => ({
-      addressSaved, form: {}, progress: '', problem: '', unfinished: false, pending: false, cartError: null,
-      method: 'bacs', formatMoney: () => '',
-      cart: { items: [{}], needsShipping: true, rates: [], gateways: [] },
+      addressSaved, form: {}, progress: '', problem: '', unfinished: false, pending: false, saving: false, payWithWallet: () => {}, cartError: null,
+      method: 'bacs', formatMoney: () => '', formatGross: () => '', decodeHtmlEntities,
+      cart: {
+        items: [{ key: 'tea', name: 'Tea &amp; cup', quantity: 2 }], needsShipping: true, rates: [], gateways: [],
+        discount: { net: { amount: 0 } }, fees: { net: { amount: 0 } }, shipping: null,
+      },
     }),
   }))
 
@@ -59,4 +67,5 @@ it('shows only the express wallet before address entry and only the regular wall
   const after = await page(true)
   expect(after).toMatch(/<form[^]*data-wallet="regular"/)
   expect(after).not.toContain('data-wallet="express"')
+  expect(after).toContain('2 × Tea &amp; cup')
 })

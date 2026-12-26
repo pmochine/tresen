@@ -81,6 +81,8 @@ function register_paypal(?string $return_url): void
     };
     add_action('woocommerce_order_status_cancelled', $close);
     add_action('woocommerce_order_status_failed', $close);
+    // Moving an order to the trash changes no status that WooCommerce reports.
+    add_action('woocommerce_trash_order', $close);
     if ($return_url !== null) {
         register_paypal_return($return_url);
     }
@@ -374,6 +376,7 @@ function settle_ticket(WC_Order $order, string $id): bool
         if ($paypal !== null && has_money($paypal)) {
             $current = fresh_order($order->get_id()) ?? throw new RuntimeException('The order is gone.');
             if ($current->has_status('trash')) {
+                wc_get_logger()->error('PayPal has money for an order in the trash. Check the payment, then restore the order or refund it.', ['source' => 'tresen', 'order' => $order->get_id()]);
                 return false;
             }
             if ($current->has_status(PAYPAL_UNSETTLED)) {

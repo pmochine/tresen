@@ -136,7 +136,7 @@ describe('bank transfer', () => {
     expect(value(await checkout.submit({ customer, reviewed, payment: bankTransfer() })).state).toBe('awaiting-transfer')
   })
 
-  it.each([{ country: 'HK', postcode: '' }, { country: 'SG', city: '', postcode: '018956' }])(
+  it.each([{ country: 'HK', state: 'KOWLOON', postcode: '' }, { country: 'SG', city: '', postcode: '018956' }])(
     'lets WooCommerce accept an optional billing address field for $country', async (address) => {
       const { cart, checkout, customer } = await filled()
       const billing = { ...customer.billing, ...address }

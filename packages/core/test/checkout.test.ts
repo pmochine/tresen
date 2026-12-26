@@ -414,6 +414,15 @@ describe('failed orders', () => {
     expect(await storage.read()).toBeNull()
   })
 
+  it('reports why the gateway refused an order without a failed payment', async () => {
+    const { submit, server, attempt } = setup()
+    server.order = { status: 'cancelled', gateway: 'card', needs_payment: false, has_payment_date: false }
+    server.known = { state: 'finished', order: ref }
+    server.routes['POST /store/checkout'] = () => failure('woocommerce_rest_checkout_process_payment_error', 400)
+    expect(await submit(card)).toMatchObject({ ok: true, value: { state: 'cancelled', orderId: 42, serverMessage: 'Server text' } })
+    expect(await attempt()).toBeUndefined()
+  })
+
   it('reports why the bank declined the card', async () => {
     const { submit, server, attempt } = setup()
     server.order = { status: 'failed', gateway: 'card', needs_payment: true, has_payment_date: false }
@@ -733,7 +742,7 @@ describe('verify', () => {
     [status('pending', 'card', true), 'pending'], [status('checkout-draft', 'card'), 'unknown'],
     [status('failed', 'card', true), 'failed'], [status('failed', 'card', true, true), 'unknown'],
     [status('cancelled', 'card'), 'cancelled'], [status('cancelled', 'card', false, true), 'unknown'],
-    [status('refunded', 'card', false, true), 'refunded'], [status('trash', 'card'), 'unknown'],
+    [status('refunded', 'card', false, true), 'refunded'], [status('trash', 'card'), 'unknown'], [status('trash', 'card', false, true), 'unknown'],
     [status('shipped', 'card', false, true), 'paid'], [status('shipped', 'card', true, true), 'unknown'],
     [status('shipped', 'card', false, false), 'unknown'], [status('shipped', 'card', true, false), 'unknown'],
     [status('checkout-draft', 'card', false, true), 'unknown'],

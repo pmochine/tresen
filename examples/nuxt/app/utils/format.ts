@@ -23,5 +23,12 @@ const TEXTS: Record<string, string> = {
   'session-damaged': 'Your saved checkout is damaged. Check whether a payment went through before you start again.',
 }
 
-export const explain = (error: TresenError): string =>
-  TEXTS[error.code] ?? (error.serverMessage === undefined ? `Something went wrong (${error.code}).` : decodeHtmlEntities(error.serverMessage))
+/** WooCommerce names the wrong field, for example the postcode, only in the message of each address. */
+const FIELD_ERRORS = new Set(['rest_invalid_param', 'woocommerce_rest_invalid_address'])
+
+export function explain(error: TresenError): string {
+  const text = TEXTS[error.code]
+  if (text !== undefined) return text
+  if (error.fields && FIELD_ERRORS.has(error.code)) return decodeHtmlEntities([...new Set(Object.values(error.fields))].join(' '))
+  return error.serverMessage === undefined ? `Something went wrong (${error.code}).` : decodeHtmlEntities(error.serverMessage)
+}

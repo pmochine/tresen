@@ -8,27 +8,40 @@ const { state, open, outcome, error, submit, recover, cancel } = useTresenChecko
 const card = useTemplateRef('card')
 const method = ref<'stripe' | 'paypal' | 'bacs'>('stripe')
 const addressSaved = ref(false)
-const form = reactive({ email: '', firstName: 'Test', lastName: 'Customer', address1: 'Street 1', postcode: '10115', city: 'Berlin' })
+const saving = ref(false)
+const alert = useTemplateRef('alert')
+// The state keeps the address when the customer goes back to the products and returns.
+const form = useState('address', () => ({ email: '', firstName: 'Test', lastName: 'Customer', address1: 'Street 1', postcode: '10115', city: 'Berlin' }))
 
 const RUNNING = { preparing: 'We check your cart.', submitting: 'We send your order.', challenging: 'Your bank asks for your approval.', verifying: 'We check your payment.' }
 const progress = computed(() => state.value in RUNNING ? RUNNING[state.value as keyof typeof RUNNING] : '')
 const unfinished = computed(() => open.value && !progress.value)
 const problem = computed(() => {
+  // The result of an earlier try must not stay on the page while the next one runs.
+  if (progress.value) return ''
   if (error.value) return explain(error.value)
   if (outcome.value?.state === 'failed') return `Your payment failed. ${decodeHtmlEntities(outcome.value.serverMessage ?? '')} You can try again.`
-  if (outcome.value?.state === 'cancelled') return 'The payment was cancelled. You can try again.'
+  if (outcome.value?.state === 'cancelled') {
+    // With a message, the payment method refused the order, for example because the customer already paid for the same cart.
+    const reason = decodeHtmlEntities(outcome.value.serverMessage ?? '')
+    return reason ? `Your order was cancelled. ${reason}` : 'The payment was cancelled. You can try again.'
+  }
   if (outcome.value?.state === 'check-email') return 'We cannot find your order. Look at your email before you order again.'
   return ''
 })
+// The button is at the end of a long page, so the message can be outside the screen.
+watch(problem, (text) => { if (text) alert.value?.scrollIntoView({ block: 'center' }) }, { flush: 'post' })
 
 function customer() {
-  const { email, ...name } = form
+  const { email, ...name } = form.value
   const address = { ...name, country: 'DE' }
   return { billing: { ...address, email }, shipping: address }
 }
 
 async function saveAddress() {
+  saving.value = true
   addressSaved.value = (await sendCustomer(customer())).ok
+  saving.value = false
 }
 
 const PLACED = new Set(['paid', 'awaiting-transfer', 'on-hold', 'refunded'])
@@ -53,7 +66,7 @@ async function order() {
 onMounted(async () => {
   // Only for tests: the gateway refuses a second payment for the same email address and cart.
   // A real shop must keep this protection, so never invent an address there.
-  form.email = `customer-${crypto.randomUUID().slice(0, 8)}@example.com`
+  form.value.email ||= `customer-${crypto.randomUUID().slice(0, 8)}@example.com`
   // Continues a payment that a reload interrupted.
   await settle(await recover())
 })
@@ -61,22 +74,29 @@ onMounted(async () => {
 
 <template>
   <h1>Checkout</h1>
-  <p v-if="problem" class="error" role="alert" data-test="problem">{{ problem }}</p>
+  <p v-if="problem" ref="alert" class="error" role="alert" data-test="problem">{{ problem }}</p>
   <p v-if="progress" class="notice" role="status" data-test="progress">{{ progress }}</p>
 
   <section v-if="unfinished" class="notice" data-test="unfinished">
     <h2>Your payment is not finished</h2>
     <p>The cart stays locked until it is clear what happened to your payment. So you never pay twice.</p>
-    <button @click="async () => settle(await recover())">Check again</button>
-    <button @click="async () => settle(await cancel())">Cancel the payment</button>
+    <div class="actions">
+      <button @click="async () => settle(await recover())">Check again</button>
+      <button @click="async () => settle(await cancel())">Cancel the payment</button>
+    </div>
   </section>
 
   <p v-else-if="!cart?.items.length && !progress">The cart is empty. <NuxtLink to="/">Go to the products</NuxtLink></p>
 
   <WalletButtons v-if="cart?.items.length && !unfinished && !addressSaved" express :approve="payWithWallet" :inert="progress !== ''" />
 
-  <form v-show="cart?.items.length && !unfinished" :inert="progress !== ''" @submit.prevent="addressSaved ? order() : saveAddress()">
-    <fieldset @input="addressSaved = false">
+  <form v-show="cart?.items.length && !unfinished" :inert="progress !== '' || saving" @submit.prevent="addressSaved || saveAddress()">
+    <fieldset v-if="addressSaved">
+      <legend>1. Address</legend>
+      <p>{{ form.firstName }} {{ form.lastName }}<br>{{ form.address1 }}<br>{{ form.postcode }} {{ form.city }}<br>{{ form.email }}</p>
+      <button type="button" @click="addressSaved = false">Change the address</button>
+    </fieldset>
+    <fieldset v-else>
       <legend>1. Address</legend>
       <label>Email <input v-model="form.email" type="email" required autocomplete="email"></label>
       <label>First name <input v-model="form.firstName" required autocomplete="given-name"></label>
@@ -84,9 +104,9 @@ onMounted(async () => {
       <label>Street <input v-model="form.address1" required autocomplete="address-line1"></label>
       <label>Postcode <input v-model="form.postcode" required autocomplete="postal-code"></label>
       <label>City <input v-model="form.city" required autocomplete="address-level2"></label>
-      <p v-if="cartError" class="error" role="alert">{{ explain(cartError) }}</p>
-      <button v-if="!addressSaved" :disabled="pending">Continue</button>
+      <button :disabled="pending">Continue</button>
     </fieldset>
+    <p v-if="cartError" class="error" role="alert">{{ explain(cartError) }}</p>
 
     <template v-if="addressSaved && cart">
       <fieldset v-if="cart.needsShipping">
@@ -106,8 +126,21 @@ onMounted(async () => {
         <CardField v-if="method === 'stripe'" ref="card" />
       </fieldset>
 
-      <p class="total">Total <strong data-test="total">{{ formatMoney(cart.total) }}</strong></p>
-      <button class="pay" :disabled="pending || (method === 'stripe' && !card?.complete)">Order and pay</button>
+      <fieldset data-test="summary">
+        <legend>4. Your order</legend>
+        <dl>
+          <template v-for="item in cart.items" :key="item.key">
+            <dt>{{ item.quantity }} × {{ decodeHtmlEntities(item.name) }}</dt><dd>{{ formatGross(item.subtotal) }}</dd>
+          </template>
+          <template v-if="cart.discount.net.amount"><dt>Discount</dt><dd>−{{ formatGross(cart.discount) }}</dd></template>
+          <template v-if="cart.fees.net.amount"><dt>Fees</dt><dd>{{ formatGross(cart.fees) }}</dd></template>
+          <template v-if="cart.shipping"><dt>Shipping</dt><dd>{{ formatGross(cart.shipping) }}</dd></template>
+        </dl>
+        <p class="total">Total <strong data-test="total">{{ formatMoney(cart.total) }}</strong></p>
+        <p>Includes {{ formatMoney(cart.tax) }} tax.</p>
+      </fieldset>
+      <!-- Only a click orders. The Enter key in a field must not. -->
+      <button type="button" class="pay" @click="order" :disabled="pending || (method === 'stripe' && !card?.complete)">Order and pay</button>
     </template>
   </form>
 </template>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 const { public: { tresen } } = useRuntimeConfig()
-interface Product { id: number; name: string; prices: { price: string; currency_code: string; currency_minor_unit: number } }
+interface Product { id: number; name: string; is_in_stock: boolean; prices: { price: string; currency_code: string; currency_minor_unit: number } }
 const { data: products, error: failure } = await useFetch<Product[]>('/wp-json/wc/store/v1/products', { baseURL: tresen.backend })
 const { cart, pending, error, add, update, remove } = useTresenCart()
 const { open } = useTresenCheckout()
@@ -9,13 +9,15 @@ const priceOf = ({ prices }: Product) => formatMinor(Number(prices.price), price
 
 <template>
   <h1>Products</h1>
+  <p>All prices include tax. Shipping is extra.</p>
   <p v-if="failure" class="error">WordPress does not answer. Start the shop with <code>pnpm example</code>.</p>
   <p v-if="open" class="notice">A payment is still open, so the cart is locked. <NuxtLink to="/checkout">Go to the checkout</NuxtLink></p>
   <ul class="products">
     <li v-for="product in products" :key="product.id">
       <strong>{{ product.name }}</strong>
       <span>{{ priceOf(product) }}</span>
-      <button :disabled="pending || open" @click="add(product.id, 1)">Add {{ product.name }}</button>
+      <button v-if="product.is_in_stock" :disabled="pending || open" @click="add(product.id, 1)">Add {{ product.name }}</button>
+      <span v-else>Sold out</span>
     </li>
   </ul>
 
@@ -35,6 +37,6 @@ const priceOf = ({ prices }: Product) => formatMinor(Number(prices.price), price
         <button :disabled="pending || open" @click="remove({ key: item.key, previous: item.quantity })">Remove</button>
       </li>
     </ul>
-    <NuxtLink to="/checkout" class="button">Go to the checkout</NuxtLink>
+    <p><NuxtLink to="/checkout" class="button">Go to the checkout</NuxtLink></p>
   </template>
 </template>

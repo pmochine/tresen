@@ -10,6 +10,6 @@ const { status } = useTresenWallet(container, (approval) => approve(approval), {
 
 <template>
   <div ref="container" data-test="wallet" :data-status="status" />
-  <p v-if="status === 'unavailable'">This browser offers neither Apple Pay nor Google Pay here.</p>
+  <p v-if="status === 'unavailable' && !express">This browser offers neither Apple Pay nor Google Pay here.</p>
   <p v-if="status === 'failed'">The wallets did not load. Use another payment method.</p>
 </template>

@@ -65,6 +65,14 @@ final class PayPalTest extends TestCase
         self::assertSame('trash', Fake::$orders[7]->get_status());
     }
 
+    public function test_stops_an_old_paypal_tab_as_soon_as_the_order_is_in_the_trash(): void
+    {
+        Fake::$orders[7]->update_status('trash');
+        do_action('woocommerce_trash_order', 7);
+        self::assertSame('closed', ticket_state(self::ID));
+        self::assertInstanceOf(WP_Error::class, $this->capture());
+    }
+
     #[DataProvider('trashRoutes')]
     public function test_keeps_a_trashed_order_unclear_while_paypal_captures_or_has_money(string $route): void
     {

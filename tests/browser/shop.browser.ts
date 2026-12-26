@@ -30,6 +30,24 @@ test('shows the order before the payment and orders only after a click', async (
   expect((await control()).orders).toHaveLength(before)
 })
 
+test('asks again if another tab swapped the items', async ({ page, context }) => {
+  await toPayment(page)
+  await page.getByLabel('Bank transfer').check()
+  const other = await context.newPage()
+  await other.goto('/')
+  await expect(other.getByTestId('quantity')).toHaveText('1')
+  await other.getByRole('button', { name: 'Add Changing price' }).click()
+  await expect(page.getByTestId('summary')).toContainText('1 × Changing price')
+  await other.getByRole('button', { name: 'Remove' }).first().click()
+  await expect(page.getByTestId('summary')).not.toContainText('1 × Tea')
+  const before = (await control()).orders.length
+  await pay(page)
+  await expect(page.getByTestId('problem')).toContainText('Your cart changed')
+  expect((await control()).orders).toHaveLength(before)
+  await pay(page)
+  await expect(result(page)).toHaveAttribute('data-state', 'awaiting-transfer')
+})
+
 test('names the wrong postcode and keeps the address after a visit to the products', async ({ page }) => {
   await toPayment(page)
   await page.getByRole('button', { name: 'Change the address' }).click()

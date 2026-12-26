@@ -9,6 +9,9 @@ const card = useTemplateRef('card')
 const method = ref<'stripe' | 'paypal' | 'bacs'>('stripe')
 const addressSaved = ref(false)
 const saving = ref(false)
+// The items that the customer saw here. Another tab can change the cart at any time.
+const seen = ref('')
+const changed = ref(false)
 const alert = useTemplateRef('alert')
 // The state keeps the address when the customer goes back to the products and returns.
 const form = useState('address', () => ({ email: '', firstName: 'Test', lastName: 'Customer', address1: 'Street 1', postcode: '10115', city: 'Berlin' }))
@@ -19,6 +22,7 @@ const unfinished = computed(() => open.value && !progress.value)
 const problem = computed(() => {
   // The result of an earlier try must not stay on the page while the next one runs.
   if (progress.value) return ''
+  if (changed.value) return explain({ kind: 'conflict', code: 'cart-changed' })
   if (error.value) return explain(error.value)
   if (outcome.value?.state === 'failed') return `Your payment failed. ${decodeHtmlEntities(outcome.value.serverMessage ?? '')} You can try again.`
   if (outcome.value?.state === 'cancelled') {
@@ -42,6 +46,11 @@ async function saveAddress() {
   saving.value = true
   addressSaved.value = (await sendCustomer(customer())).ok
   saving.value = false
+  see()
+}
+
+function see() {
+  seen.value = cart.value?.revision ?? ''
 }
 
 const PLACED = new Set(['paid', 'awaiting-transfer', 'on-hold', 'refunded'])
@@ -59,8 +68,12 @@ const payWithWallet: Parameters<typeof useTresenWallet>[1] = async ({ customer: 
 async function order() {
   const payment = method.value === 'bacs' ? bankTransfer() : method.value === 'paypal' ? payPal({ sandbox: true }) : card.value?.payment()
   if (!cart.value || !payment) return
-  // This is the cart that the customer sees at this moment.
+  changed.value = cart.value.revision !== seen.value
+  see()
+  if (changed.value) return
   await settle(await submit({ customer: customer(), payment, reviewed: cart.value }))
+  // After a refusal, the page shows the new cart and asks again.
+  see()
 }
 
 onMounted(async () => {

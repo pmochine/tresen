@@ -23,7 +23,7 @@ Write an origin exactly as the browser sends it: lowercase, without a path and w
 | `status.php` | Adds `GET /wp-json/tresen/v1/version` and `POST /wp-json/tresen/v1/order`. |
 | `attempts.php` | Remembers every checkout request, so a lost reply never leads to a second order. Limit the rate of `POST /wp-json/tresen/v1/attempt` and `POST /wp-json/wc/store/v1/checkout` in your web server, because everybody can create entries with them. |
 | `stripe.php` | Confirms or cancels card payments of the plugin "WooCommerce Stripe Payment Gateway" without a delay. It also finds payments that the gateway could not save. It needs version 11.3.0 or newer. |
-| `paypal.php` | Protects payments of the plugin "WooCommerce PayPal Payments". PayPal cannot end an unpaid approval, so this file refuses every capture for an order that the customer or the shop closed. It also asks PayPal for the result of a lost answer. The tests use version 4.2.3. |
+| `paypal.php` | Protects payments of the plugin "WooCommerce PayPal Payments". It links the webhook to the order and blocks new captures after cancellation. If a capture was already running, the cart stays locked until the result is clear. The gateway records late payments so the merchant can refund them. The tests use version 4.2.3. |
 | `payments.php` | Adds `POST /wp-json/tresen/v1/order/confirm` and `/cancel`, and asks the payment provider before WooCommerce cancels an unpaid order. |
 
 An origin in `TRESEN_ORIGINS` is also trusted by other parts of WordPress that use `allowed_http_origins`. So list only domains that you control.

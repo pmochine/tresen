@@ -202,11 +202,22 @@ function is_attempt_running(string $id): bool
 function delete_old_attempts(): void
 {
     global $wpdb;
+    $tickets = $wpdb->esc_like(ATTEMPT_OPTION . PAYPAL_TICKET) . '%';
+    $cutoff = time() - ATTEMPT_LIFETIME;
     $wpdb->query($wpdb->prepare(
-        "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s AND CAST(SUBSTRING_INDEX(option_value, '|', 1) AS UNSIGNED) < CASE WHEN option_value LIKE %s THEN %d ELSE %d END",
+        "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s AND option_name NOT LIKE %s AND CAST(SUBSTRING_INDEX(option_value, '|', 1) AS UNSIGNED) < CASE WHEN option_value LIKE %s THEN %d ELSE %d END",
         $wpdb->esc_like(ATTEMPT_OPTION) . '%',
+        $tickets,
         '%|0',
         time() - EMPTY_ATTEMPT_LIFETIME,
-        time() - ATTEMPT_LIFETIME,
+        $cutoff,
     ));
+    $expired = $wpdb->get_col($wpdb->prepare(
+        "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s AND CAST(SUBSTRING_INDEX(option_value, '|', 1) AS UNSIGNED) < %d",
+        $tickets,
+        $cutoff,
+    ));
+    foreach ($expired as $name) {
+        delete_old_ticket(substr($name, strlen(ATTEMPT_OPTION . PAYPAL_TICKET)), $cutoff);
+    }
 }

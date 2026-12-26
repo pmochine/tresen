@@ -417,6 +417,17 @@ describe('3D Secure', () => {
     expect(server.gatewayCalls).toEqual([])
   })
 
+  it('keeps a cancelled order locked until the provider confirms', async () => {
+    const { checkout, server, attempt } = setup({ ...session, attempt: { id: 'x', revision: 'c0', gateway: 'ppcp-gateway', ref } })
+    server.order = { ...waiting, gateway: 'ppcp-gateway', status: 'cancelled', needs_payment: false }
+    server.routes['POST /tresen/order/confirm'] = () => failure('tresen_payment_unclear', 503)
+    expect(await finished(checkout.recover())).toMatchObject({ value: { state: 'unknown' } })
+    expect(await attempt()).toMatchObject({ ref })
+    server.routes['POST /tresen/order/confirm'] = () => answer({ ...paid, gateway: 'ppcp-gateway' })
+    expect(await finished(checkout.recover())).toMatchObject({ value: { state: 'paid' } })
+    expect(await attempt()).toBeUndefined()
+  })
+
   it('asks the provider before it believes in a failed payment', async () => {
     const { submit, storage, server } = secure()
     server.order = { ...waiting, status: 'failed' }

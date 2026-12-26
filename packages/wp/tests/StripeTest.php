@@ -145,6 +145,33 @@ final class StripeTest extends TestCase
         yield 'still running' => ['processing', 503, 'failed'];
     }
 
+    #[DataProvider('cancelledOrders')]
+    public function test_ends_the_payment_of_an_order_that_the_merchant_cancelled(string $before, string $after, int $code, string $status): void
+    {
+        Fake::$orders[7]->update_status('cancelled');
+        $this->stripe($before);
+        $after === 'canceled'
+            ? $this->stripe('canceled', 'POST payment_intents/pi_1/cancel')
+            : WC_Stripe_API::$answers['POST payment_intents/pi_1/cancel'] = (object) ['error' => (object) []];
+        self::assertSame($code, $this->call('confirm')->status);
+        self::assertSame($status, Fake::$orders[7]->get_status());
+    }
+
+    public static function cancelledOrders(): iterable
+    {
+        yield 'dialog still open' => ['requires_action', 'canceled', 200, 'cancelled'];
+        yield 'already canceled' => ['canceled', 'canceled', 200, 'cancelled'];
+        yield 'paid' => ['succeeded', 'error', 200, 'processing'];
+        yield 'still running' => ['processing', 'error', 503, 'cancelled'];
+    }
+
+    public function test_leaves_a_paid_order_that_the_merchant_cancelled(): void
+    {
+        Fake::$orders[7] = new WC_Order(status: 'cancelled', gateway: 'stripe', date_paid: new DateTimeImmutable());
+        self::assertSame('cancelled', $this->call('confirm')->data['status']);
+        self::assertSame([], WC_Stripe_API::$requests);
+    }
+
     public function test_ends_the_open_payment_of_a_failed_order(): void
     {
         Fake::$orders[7]->update_status('failed');
@@ -271,9 +298,9 @@ final class StripeTest extends TestCase
 
     public function test_looks_again_after_it_has_the_lock(): void
     {
-        WC_Stripe_Order_Helper::$webhook = 'cancelled';
+        WC_Stripe_Order_Helper::$webhook = 'processing';
         $this->stripe('succeeded');
-        self::assertSame('cancelled', $this->call('confirm')->data['status']);
+        self::assertSame('processing', $this->call('confirm')->data['status']);
         self::assertSame([], WC_Stripe_API::$requests);
     }
 
@@ -293,7 +320,7 @@ final class StripeTest extends TestCase
         WC_Stripe_Order_Helper::$intent = 'pi_1';
         Fake::$orders[7] = new WC_Order(status: 'pending', gateway: 'bacs');
         $this->call('confirm');
-        Fake::$orders[7] = new WC_Order(status: 'cancelled', gateway: 'stripe');
+        Fake::$orders[7] = new WC_Order(status: 'refunded', gateway: 'stripe');
         $this->call('confirm');
         self::assertSame([], WC_Stripe_API::$requests);
     }

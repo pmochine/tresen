@@ -22,6 +22,7 @@ case "$STRIPE_TEST_PUBLISHABLE_KEY" in
   *) echo "STRIPE_TEST_PUBLISHABLE_KEY is not a test key." >&2; exit 1 ;;
 esac
 
+shop_origin="${shop_origin:-http://localhost:3000}"
 options=(
   --network "$NAME"
   --volume "$NAME:/var/www/html"
@@ -42,8 +43,8 @@ options=(
   --env WORDPRESS_DB_USER=wordpress
   --env WORDPRESS_DB_PASSWORD=wordpress
   --env WORDPRESS_CONFIG_EXTRA="
-    define('TRESEN_ORIGINS', ['http://localhost:3000', 'https://localhost:3000']);
-    define('TRESEN_RETURN_URL', 'http://localhost:3000/checkout/complete');
+    define('TRESEN_ORIGINS', ['$shop_origin']);
+    define('TRESEN_RETURN_URL', '$shop_origin/checkout/complete');
     define('DISABLE_WP_CRON', true);"
 )
 

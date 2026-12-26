@@ -89,17 +89,18 @@ export function createState(browser: Browser | null) {
     },
     order: {
       outcome: orderOutcome, error: orderError,
-      /** Asks the server about the last order of this tab. Returns null if there is none. */
+      /** Checks the order of this tab or recovers an open checkout if the reference is missing. */
       async load(): Promise<Result<Outcome> | null> {
-        const { client, orders } = need()
+        const { client, orders, storage } = need()
         const ref = orders.read()
-        if (!ref) return null
-        const result = await client.checkout.verify(ref)
+        if (!ref && !(await storage.read().catch(() => null))?.attempt) return null
+        const result = ref ? await client.checkout.verify(ref) : await run(() => client.checkout.recover())
         if (!result.ok && result.error.code === 'checkout-active') return result
         orderOutcome.value = result.ok ? result.value : null
         orderError.value = result.ok ? null : result.error
-        await sync()
-        return result
+        if (ref) await sync()
+        if (!result.ok) return result
+        return result.value === null ? null : { ok: true, value: result.value }
       },
     },
   }

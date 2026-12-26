@@ -32,7 +32,10 @@ function register_stripe(): void
 function confirm_stripe(WC_Order $order): bool
 {
     return with_payment_lock($order, static function (WC_Order $order, ?object $intent): void {
-        if ($intent !== null) {
+        if ($order->has_status('cancelled')) {
+            // The gateway leaves the payment of a cancelled order open, so the customer could still finish it.
+            end_intent($order, $intent);
+        } elseif ($intent !== null) {
             settle_intent($order, $intent);
             require_clear_result($order, $intent);
         }
@@ -45,32 +48,32 @@ function confirm_stripe(WC_Order $order): bool
  */
 function cancel_stripe(WC_Order $order): bool
 {
-    return with_payment_lock($order, static function (WC_Order $order, ?object $intent): void {
-        if ($intent !== null && settle_intent($order, $intent)) {
-            return;
-        }
-        if ($intent !== null) {
-            $id = $intent->id;
-            $intent = WC_Stripe_API::request([], "payment_intents/{$id}/cancel");
-            if (($intent->status ?? null) !== 'canceled') {
-                // Stripe refuses if the payment succeeded or if it was canceled before.
-                $intent = stripe_intent($id);
-            }
-        }
-        if ($intent === null || $intent->status === 'canceled') {
-            $order->update_status('cancelled', 'The customer stopped the payment.');
-            return;
-        }
-        settle_intent($order, $intent);
-        require_clear_result($order, $intent);
-    });
+    return with_payment_lock($order, end_intent(...));
 }
 
-/** A failed order opens the cart again, so it must not hide a payment that can still succeed. */
+function end_intent(WC_Order $order, ?object $intent): void
+{
+    if ($intent !== null && $intent->status !== 'canceled' && !is_settled($intent)) {
+        $id = $intent->id;
+        $intent = WC_Stripe_API::request([], "payment_intents/{$id}/cancel");
+        if (($intent->status ?? null) !== 'canceled') {
+            // Stripe refuses if the payment succeeded or if it was canceled before.
+            $intent = stripe_intent($id);
+        }
+    }
+    if ($intent !== null && $intent->status !== 'canceled') {
+        settle_intent($order, $intent);
+        require_clear_result($order, $intent);
+    } elseif (!$order->has_status('cancelled')) {
+        $order->update_status('cancelled', 'The customer stopped the payment.');
+    }
+}
+
+/** A failed or cancelled order opens the cart again, so it must not hide a payment that can still succeed. */
 function require_clear_result(WC_Order $order, object $intent): void
 {
-    if ($order->has_status('failed') && !is_dead($intent)) {
-        throw new RuntimeException('The order failed, but Stripe can still have the money.');
+    if ($order->has_status(['failed', 'cancelled']) && !is_dead($intent)) {
+        throw new RuntimeException('The order is closed, but Stripe can still have the money.');
     }
 }
 
@@ -83,8 +86,9 @@ function require_clear_result(WC_Order $order, object $intent): void
  */
 function with_payment_lock(WC_Order $order, callable $task): bool
 {
-    $statuses = ['pending', 'failed'];
-    if ($order->get_payment_method() !== 'stripe' || !$order->has_status($statuses)) {
+    $statuses = ['pending', 'failed', 'cancelled'];
+    // If the merchant cancels a paid order, a refund is the task of the merchant.
+    if ($order->get_payment_method() !== 'stripe' || !$order->has_status($statuses) || $order->get_date_paid() !== null) {
         return true;
     }
     if (!method_exists(WC_Stripe_Order_Helper::class, 'get_uncached_order')) {

@@ -30,7 +30,7 @@ final class PayPalTest extends TestCase
         register_paypal('https://shop.example/checkout/complete');
         register_payments();
         do_action('rest_api_init');
-        issue_ticket(7, self::ID);
+        issue_ticket(7, self::ID, Fake::$orders[7]->get_meta('_tresen_attempt'));
     }
 
     private function call(string $action): WP_REST_Response
@@ -51,6 +51,226 @@ final class PayPalTest extends TestCase
     private function age(int $seconds): void
     {
         $GLOBALS['wpdb']->query('UPDATE wp_options SET option_value = ' . (time() - $seconds) . " || '|' || SUBSTR(option_value, INSTR(option_value, '|') + 1)");
+    }
+
+    public function test_merchant_cancellation_waits_for_every_capture(): void
+    {
+        Tresen\move_attempt('paypal_' . self::ID, 'started', 'closed');
+        issue_ticket(7, 'NEXT', Fake::$orders[7]->get_meta('_tresen_attempt'));
+        $url = str_replace(self::ID, 'NEXT', self::CAPTURE);
+        self::assertFalse($this->capture($url));
+        Fake::$orders[7]->update_status('cancelled');
+        do_action('woocommerce_order_status_cancelled', 7, Fake::$orders[7]);
+        foreach (['asking', 'doubtful'] as $state) {
+            self::assertSame($state, ticket_state('NEXT'));
+            self::assertSame(503, $this->call('confirm')->status);
+            self::assertSame(503, $this->call('cancel')->status);
+            do_action('http_api_debug', new WP_Error('offline'), 'response', 'Requests', ['method' => 'POST'], $url);
+        }
+        $this->age(61);
+        PPCP::$status = PPCP::$capture = 'COMPLETED';
+        self::assertSame('processing', $this->call('cancel')->data['status']);
+        self::assertSame(['read NEXT', 'settle'], PPCP::$calls);
+    }
+
+    #[DataProvider('lateOrders')]
+    public function test_closes_a_late_ticket(string $change): void
+    {
+        apply_filters('ppcp_create_order_request_body_data', [], 'ppcp-gateway', ['order_id' => 7]);
+        $order = Fake::$orders[7];
+        if ($change === 'attempt') {
+            $order->update_meta_data('_tresen_attempt', str_repeat('b', 32));
+        } else {
+            $order->update_status($change);
+        }
+        try {
+            do_action('woocommerce_paypal_payments_paypal_order_created', new class { public function id(): string { return 'LATE'; } });
+            self::fail('A late creation must stop.');
+        } catch (RuntimeException) {
+            self::assertSame('closed', ticket_state('LATE'));
+            self::assertNotSame('LATE', Fake::$orders[7]->get_meta('_ppcp_paypal_order_id'));
+            self::assertInstanceOf(WP_Error::class, $this->capture(str_replace(self::ID, 'LATE', self::CAPTURE)));
+        }
+    }
+
+    public static function lateOrders(): iterable
+    {
+        yield ['cancelled'];
+        yield ['processing'];
+        yield ['attempt'];
+    }
+
+    public function test_rechecks_after_writing_the_ticket_list(): void
+    {
+        $attempt = Fake::$orders[7]->get_meta('_tresen_attempt');
+        Fake::$orders[7] = new class(status: 'pending', meta: ['_tresen_attempt' => $attempt], gateway: 'ppcp-gateway') extends WC_Order {
+            public function save_meta_data(): void
+            {
+                Fake::$orders[7] = clone $this;
+                Fake::$orders[7]->update_status('cancelled');
+            }
+        };
+        try {
+            issue_ticket(7, 'LATE', $attempt);
+            self::fail('A cancellation during registration must stop the payment.');
+        } catch (RuntimeException) {
+            self::assertSame(['LATE'], Tresen\paypal_tickets(Fake::$orders[7]));
+            self::assertSame('closed', ticket_state('LATE'));
+        }
+    }
+
+    public function test_cancellation_reads_fresh_tickets(): void
+    {
+        $stale = new WC_Order(status: 'pending', gateway: 'ppcp-gateway');
+        Fake::$cachedOrder = Fake::$cachedRow = $stale;
+        do_action('woocommerce_order_status_cancelled', 7, $stale);
+        self::assertSame('closed', ticket_state(self::ID));
+    }
+
+    public function test_cancellation_clears_meta_even_when_the_row_is_not_cached(): void
+    {
+        Fake::$cachedMeta = new WC_Order(status: 'pending', gateway: 'ppcp-gateway');
+        do_action('woocommerce_order_status_cancelled', 7, Fake::$cachedMeta);
+        self::assertSame('closed', ticket_state(self::ID));
+    }
+
+    public function test_registers_the_gateway_id_for_the_webhook(): void
+    {
+        self::assertSame(self::ID, Fake::$orders[7]->get_meta('_ppcp_paypal_order_id'));
+        self::assertTrue(apply_filters('woocommerce_paypal_payments_before_order_process', true, null, Fake::$orders[7]));
+    }
+
+    #[DataProvider('competingCaptures')]
+    public function test_a_losing_return_cannot_report_payment_failure(bool $paid): void
+    {
+        $_GET = ['wc-ajax' => 'ppc-return-url', 'token' => self::ID];
+        $order = Fake::$orders[7];
+        PPCP::$process = function () use ($paid, $order): void {
+            // The webhook wins after the return passed the first check.
+            self::assertFalse($this->capture());
+            if ($paid) {
+                $this->answer(['status' => 201, 'body' => '']);
+                $order->update_status('processing');
+            }
+            if (is_wp_error($this->capture())) {
+                throw new RuntimeException('Capture refused.');
+            }
+        };
+        $notice = null;
+        try {
+            if (apply_filters('woocommerce_paypal_payments_before_order_process', true, new stdClass(), $order)) {
+                PPCP::container()->process($order);
+            }
+        } catch (RuntimeException $error) {
+            $order->update_status('failed');
+            $notice = $error->getMessage();
+        }
+        self::assertNull($notice);
+        self::assertSame($paid ? 'processing' : 'pending', $order->get_status());
+        self::assertSame($paid ? 'finished' : 'asking', ticket_state(self::ID));
+    }
+
+    public function test_return_propagates_a_real_gateway_failure(): void
+    {
+        $_GET = ['wc-ajax' => 'ppc-return-url', 'token' => self::ID];
+        PPCP::$process = static fn() => throw new RuntimeException('offline');
+        $this->expectExceptionMessage('offline');
+        apply_filters('woocommerce_paypal_payments_before_order_process', true, new stdClass(), Fake::$orders[7]);
+    }
+
+    public static function competingCaptures(): iterable
+    {
+        yield 'running' => [false];
+        yield 'paid' => [true];
+    }
+
+    public function test_failure_closes_only_unused_tickets(): void
+    {
+        $this->capture();
+        foreach (['DOUBT', 'OPEN'] as $id) {
+            issue_ticket(7, $id, Fake::$orders[7]->get_meta('_tresen_attempt'));
+        }
+        Tresen\move_attempt('paypal_DOUBT', 'started', 'doubtful');
+        Fake::$orders[7]->update_status('failed');
+        do_action('woocommerce_order_status_failed', 7, Fake::$orders[7]);
+        self::assertSame('closed', ticket_state('OPEN'));
+        self::assertSame('asking', ticket_state(self::ID));
+        self::assertSame('doubtful', ticket_state('DOUBT'));
+    }
+
+    public function test_partial_refund_stays_locked_until_booked(): void
+    {
+        $this->capture();
+        $this->answer(new WP_Error('offline'));
+        Fake::$orders[7]->update_status('failed');
+        $this->age(61);
+        PPCP::$status = 'COMPLETED';
+        PPCP::$capture = 'PARTIALLY_REFUNDED';
+        self::assertSame(503, $this->call('confirm')->status);
+        self::assertSame(['read ' . self::ID, 'settle'], PPCP::$calls);
+        self::assertSame(503, $this->call('cancel')->status);
+        $this->age(61);
+        PPCP::$capture = 'REFUNDED';
+        self::assertSame('failed', $this->call('confirm')->data['status']);
+        self::assertSame('closed', ticket_state(self::ID));
+    }
+
+    public function test_return_requires_the_token_of_this_order(): void
+    {
+        $order = Fake::$orders[7];
+        do_action('woocommerce_store_api_checkout_update_order_from_request', $order);
+        issue_ticket(7, 'NEXT', $order->get_meta('_tresen_attempt'));
+        Fake::$orders[8] = new WC_Order(id: 8, status: 'pending', meta: ['_tresen_attempt' => str_repeat('b', 32)], gateway: 'ppcp-gateway');
+        issue_ticket(8, 'OTHER', str_repeat('b', 32));
+        foreach ([self::ID, 'OTHER', 'UNKNOWN', ['NEXT']] as $token) {
+            $_GET = ['wc-ajax' => 'ppc-return-url', 'token' => $token];
+            self::assertFalse(apply_filters('woocommerce_paypal_payments_before_order_process', true, new stdClass(), $order));
+        }
+        self::assertSame('started', ticket_state('NEXT'));
+        self::assertSame([], PPCP::$calls);
+        $_GET['token'] = 'OTHER';
+        self::assertSame('unchanged', apply_filters('woocommerce_get_return_url', 'unchanged', $order));
+    }
+
+    public function test_cleanup_keeps_unresolved_tickets(): void
+    {
+        $this->age(31 * 86400);
+        Tresen\delete_old_attempts();
+        self::assertSame('started', ticket_state(self::ID));
+        self::assertSame(200, $this->call('confirm')->status);
+        $this->capture();
+        Fake::$orders[7]->update_status('cancelled');
+        foreach (['asking', 'doubtful'] as $state) {
+            $this->age(31 * 86400);
+            Tresen\delete_old_attempts();
+            self::assertSame($state, ticket_state(self::ID));
+            Tresen\move_attempt('paypal_' . self::ID, 'asking', 'doubtful');
+        }
+        PPCP::$status = PPCP::$capture = 'COMPLETED';
+        self::assertSame('processing', $this->call('confirm')->data['status']);
+        $this->age(31 * 86400);
+        Tresen\delete_old_attempts();
+        self::assertNull(ticket_state(self::ID));
+        self::assertSame([], Tresen\paypal_tickets(Fake::$orders[7]));
+    }
+
+    public function test_leaves_a_paid_order_that_the_merchant_cancelled(): void
+    {
+        $this->capture();
+        $this->answer(['status' => 201, 'body' => '']);
+        Fake::$orders[7] = new WC_Order(status: 'cancelled', gateway: 'ppcp-gateway', date_paid: new DateTimeImmutable(), meta: ['_tresen_paypal' => [self::ID]]);
+        $this->age(61);
+        PPCP::$status = PPCP::$capture = 'COMPLETED';
+        self::assertSame('cancelled', $this->call('confirm')->data['status']);
+        self::assertSame([], PPCP::$calls);
+    }
+
+    public function test_cleanup_deletes_orphaned_tickets(): void
+    {
+        unset(Fake::$orders[7]);
+        $this->age(31 * 86400);
+        Tresen\delete_old_attempts();
+        self::assertNull(ticket_state(self::ID));
     }
 
     public function test_refuses_every_capture_of_a_cancelled_order(): void

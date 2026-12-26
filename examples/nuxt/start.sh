@@ -8,18 +8,18 @@ NAME=tresen-example
 pnpm --dir ../.. build
 . ../../tests/contract/keys.sh
 . ../../tests/contract/paypal-keys.sh
+# Google Pay needs HTTPS, so this creates a certificate that only the development server uses.
+dev_options=()
+shop_origin=http://localhost:3000
+if [ "${1:-}" = https ]; then
+  dev_options=(--https)
+  shop_origin=https://localhost:3000
+fi
 . ../../tests/contract/shop.sh
 
 trap clean EXIT
 echo "Starting WordPress. This takes about a minute."
 start_shop "${WOO_VERSION:-11.4.1}"
-# Google Pay needs HTTPS, so this creates a certificate that only the development server uses.
-options=()
-address=http://localhost:3000
-if [ "${1:-}" = https ]; then
-  options=(--https)
-  address=https://localhost:3000
-fi
-echo "Open $address"
+echo "Open $shop_origin"
 # The page needs only the publishable key.
-env -u STRIPE_TEST_SECRET_KEY -u PAYPAL_SANDBOX_SECRET NUXT_PUBLIC_TRESEN_STRIPE_KEY="$STRIPE_TEST_PUBLISHABLE_KEY" pnpm dev ${options[@]+"${options[@]}"}
+env -u STRIPE_TEST_SECRET_KEY -u PAYPAL_SANDBOX_SECRET NUXT_PUBLIC_TRESEN_STRIPE_KEY="$STRIPE_TEST_PUBLISHABLE_KEY" pnpm dev ${dev_options[@]+"${dev_options[@]}"}

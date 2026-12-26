@@ -35,8 +35,11 @@ onMounted(check)
       <dt>Total</dt><dd>{{ formatMoney(outcome.total) }}</dd>
     </dl>
     <p v-if="outcome.state === 'pending' || outcome.state === 'unknown'">
-      <button @click="check">Check again</button> <NuxtLink to="/checkout">Go to the checkout</NuxtLink>
+      <button @click="check">Check again</button>
     </p>
   </template>
+  <p v-if="!loading && (!known || !outcome || outcome.state === 'pending' || outcome.state === 'unknown')">
+    <NuxtLink to="/checkout">Go to the checkout</NuxtLink>
+  </p>
   <p><NuxtLink to="/">Back to the products</NuxtLink></p>
 </template>

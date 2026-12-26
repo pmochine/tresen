@@ -39,6 +39,11 @@ namespace {
             return (int) $this->database->exec($sql);
         }
 
+        public function get_col(string $sql): array
+        {
+            return $this->database->query(str_replace('AS UNSIGNED', 'AS INTEGER', $sql))->fetchAll(PDO::FETCH_COLUMN);
+        }
+
         public function get_var(string $sql): ?string
         {
             $value = $this->database->query($sql)->fetchColumn();

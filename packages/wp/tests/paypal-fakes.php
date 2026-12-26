@@ -12,6 +12,13 @@ namespace WooCommerce\PayPalCommerce {
         public static ?array $failure = null;
         /** @var list<string> */
         public static array $calls = [];
+        public static ?\Closure $process = null;
+
+        public function process(\WC_Order $order): void
+        {
+            self::$calls[] = 'process';
+            (self::$process)();
+        }
 
         public static function container(): self { return new self(); }
         public function get(string $service): self { return $this; }
@@ -33,7 +40,10 @@ namespace WooCommerce\PayPalCommerce {
         public function process_captured_and_authorized(\WC_Order $order, object $paypal): void
         {
             self::$calls[] = 'settle';
-            $order->update_status(self::$capture === 'PENDING' ? 'on-hold' : 'processing');
+            // The gateway does not change the order for a partial refund.
+            if (self::$capture !== 'PARTIALLY_REFUNDED') {
+                $order->update_status(self::$capture === 'PENDING' ? 'on-hold' : 'processing');
+            }
         }
     }
 

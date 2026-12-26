@@ -309,9 +309,12 @@ PayPal is stage 8. The gateway "WooCommerce PayPal Payments" 4.2.3 creates the P
 PayPal cannot end an order that nobody approved, so `paypal.php` gives every PayPal order a ticket in the options table:
 
 - The gateway can capture the money only while the ticket is open. The check sits in front of the HTTP request, so it covers the return page, webhooks, the next checkout request and every other code of the gateway.
-- One request can take the ticket, so a capture and a cancellation exclude each other.
-- `cancel()`, a cancellation by the merchant, a failed order and a new checkout request for the same order close the ticket.
-- If the answer of PayPal to a capture gets lost, the plugin waits 60 seconds and then asks PayPal. Until then it returns `503`.
+- After saving the ticket, the plugin checks that the order is still unpaid and belongs to the same attempt. It saves the PayPal ID for the webhook, so the customer can close the tab after approval.
+- A return needs the ticket for its token and order. Only one request can capture the money. If the webhook wins, the return leaves the payment alone.
+- A cancellation, a failed order or a new checkout closes unused tickets. Before the core releases a failed or cancelled online order, it checks with the payment provider.
+- While a capture is in progress or its result is unclear, both payment routes return `503`. After a lost reply the plugin waits 60 seconds before asking PayPal.
+- If PayPal has the money, the gateway records the payment even after a cancellation. The merchant can then issue a refund. A partial refund still counts as money received. If the gateway leaves the order unpaid, the cart stays locked.
+- Cleanup keeps tickets for unpaid orders and unresolved captures.
 - Tresen always sets the intent `CAPTURE`, because with `AUTHORIZE` a later change of the order status moves the money.
 - If the customer cancels at PayPal, or if the return fails, they arrive at the return URL of the shop.
 
@@ -324,7 +327,7 @@ Load one MU plugin, `tresen.php`. At initialization, it validates the origins an
 - `cors.php` adds the exact origins to the list of WordPress. WooCommerce answers preflights, sets `Vary: Origin` and exposes `Cart-Token` itself, so Tresen does not repeat that. Without a valid cart token, WooCommerce accepts only listed origins.
 - `returns.php` marks orders whose request comes from a listed origin, because the checkout block on WordPress also uses the Store API. It routes order-received returns of marked orders to the configured frontend with the reference in the URL fragment. Preserve gateway callbacks and original URLs for missing orders.
 - `attempts.php` registers every checkout request in the options table and answers `POST /tresen/v1/attempt`. The daily session cleanup of WooCommerce deletes entries after 30 days, and entries without an order after one day. Everybody can create such entries, so a shop with much traffic limits the rate of this route and of the checkout route in its web server.
-- `stripe.php` adds `POST /tresen/v1/order/confirm` and `/cancel`. Without them, an order waits at least two minutes after 3D Secure, because the gateway delays its webhook. Both routes need the order key, hold the payment lock of the gateway and trust only the answer of Stripe. If Stripe gives no clear answer, both return `503`, so the client does not trust the status of the order. Before the client reports `failed`, it asks `/confirm`. The routes are in `payments.php`, and each gateway has its own functions.
+- `stripe.php` adds `POST /tresen/v1/order/confirm` and `/cancel`. Without them, an order waits at least two minutes after 3D Secure, because the gateway delays its webhook. Both routes need the order key, hold the payment lock of the gateway and trust only the answer of Stripe. If Stripe gives no clear answer, both return `503`, so the client does not trust the status of the order. Before the client reports `failed` or `cancelled`, it asks `/confirm`. If the merchant cancelled the order, `/confirm` also ends the open payment at Stripe. If Stripe already has the money, the order counts as paid, and the merchant can issue a refund. The routes are in `payments.php`, and each gateway has its own functions.
 - `status.php` exposes the installed WooCommerce version separately from protected order lookup. Accept credentials in the request body. Compare keys with `hash_equals`. For unknown orders and incorrect credentials, return identical `404` responses. Set `Cache-Control: no-store`. Return status, gateway, payment requirement, conflicting evidence and the total in the money format of the Store API. A shop PHP filter may add fields such as line items. Exclude personal data.
 
 CORS never replaces authentication. Keep credentials and request bodies out of logs.

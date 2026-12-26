@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Tresen;
 
+use Automattic\WooCommerce\Caches\OrderCache;
+use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore;
+use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStoreMeta;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use RuntimeException;
 use Throwable;
@@ -16,6 +19,7 @@ const PAYPAL_META = '_tresen_paypal';
 /** The gateway saves its PayPal order here and captures it in the next checkout request. */
 const PAYPAL_GATEWAY_META = '_ppcp_paypal_order_id';
 const UNPAID = ['pending', 'failed', 'checkout-draft'];
+const PAYPAL_UNSETTLED = [...UNPAID, 'cancelled'];
 /** The ID of an attempt has no underscore, so nobody can read these entries through the attempt route. */
 const PAYPAL_TICKET = 'paypal_';
 const PAYPAL_CAPTURE = '~/v2/checkout/orders/([A-Z0-9]+)/(?:capture|authorize)/?$~D';
@@ -31,20 +35,21 @@ const PAYPAL_CAPTURE = '~/v2/checkout/orders/([A-Z0-9]+)/(?:capture|authorize)/?
 function register_paypal(?string $return_url): void
 {
     // The gateway creates the PayPal order right after the first hook, in the same request.
-    $creating = 0;
+    $creating = null;
     add_filter('ppcp_create_order_request_body_data', static function (array $data, string $method = '', array $request = []) use (&$creating, $return_url): array {
         $order = wc_get_order((int) ($request['order_id'] ?? 0));
-        $creating = 0;
+        $creating = null;
         if (!$order instanceof WC_Order || $order->get_payment_method() !== PAYPAL_GATEWAY || !is_attempt_id($order->get_meta(ATTEMPT_META))) {
             return $data;
         }
-        $creating = $order->get_id();
+        $creating = [$order->get_id(), $order->get_meta(ATTEMPT_META)];
         return paypal_request($data, $return_url);
     }, PHP_INT_MAX, 3);
     add_action('woocommerce_paypal_payments_paypal_order_created', static function (object $paypal) use (&$creating): void {
-        if ($creating !== 0) {
-            issue_ticket($creating, $paypal->id());
-            $creating = 0;
+        if ($creating !== null) {
+            [$order_id, $attempt] = $creating;
+            $creating = null;
+            issue_ticket($order_id, $paypal->id(), $attempt);
         }
     });
     add_filter('pre_http_request', guard_capture(...), PHP_INT_MAX, 3);
@@ -54,15 +59,7 @@ function register_paypal(?string $return_url): void
             move_attempt(PAYPAL_TICKET . $id, 'asking', capture_state($response));
         }
     }, 10, 5);
-    // Without this step, a webhook or a late return would mark a cancelled order as failed. A
-    // checkout request must pass, because the gateway creates the next PayPal order there.
-    add_filter('woocommerce_paypal_payments_before_order_process', static function (mixed $process, mixed $gateway, WC_Order $order): bool {
-        if ($gateway !== null && ($_GET['wc-ajax'] ?? null) !== 'ppc-return-url') {
-            return (bool) $process;
-        }
-        $tickets = paypal_tickets($order);
-        return $process && ($tickets === [] || array_filter($tickets, static fn(string $id): bool => ticket_state($id) === 'started') !== []);
-    }, 10, 3);
+    add_filter('woocommerce_paypal_payments_before_order_process', process_paypal(...), PHP_INT_MAX, 3);
     // A new request can use another amount or another gateway, so the old approval must end first.
     add_action('woocommerce_store_api_checkout_update_order_from_request', static function (WC_Order $order): void {
         if (paypal_tickets($order) === []) {
@@ -73,14 +70,62 @@ function register_paypal(?string $return_url): void
         }
         $order->delete_meta_data(PAYPAL_GATEWAY_META);
     }, 5);
-    add_action('woocommerce_order_status_cancelled', static function (int $id, WC_Order $order): void {
-        foreach (paypal_tickets($order) as $ticket) {
+    $close = static function (int $id): void {
+        $current = fresh_order($id);
+        if ($current === null) {
+            return;
+        }
+        foreach (paypal_tickets($current) as $ticket) {
             move_attempt(PAYPAL_TICKET . $ticket, 'started', 'closed');
         }
-    }, 10, 2);
+    };
+    add_action('woocommerce_order_status_cancelled', $close);
+    add_action('woocommerce_order_status_failed', $close);
     if ($return_url !== null) {
         register_paypal_return($return_url);
     }
+}
+
+/** A checkout creates the next PayPal order. A webhook or return needs its own open ticket. */
+function process_paypal(mixed $process, mixed $gateway, WC_Order $order): bool
+{
+    $returning = ($_GET['wc-ajax'] ?? null) === 'ppc-return-url';
+    if (!$process || (!$returning && $gateway !== null)) {
+        return (bool) $process;
+    }
+    $id = $returning ? ($_GET['token'] ?? null) : $order->get_meta(PAYPAL_GATEWAY_META);
+    $ticket = is_string($id) ? read_attempt(PAYPAL_TICKET . $id) : null;
+    $tickets = paypal_tickets($order);
+    if ($tickets === [] && $ticket === null) {
+        return !is_attempt_id($order->get_meta(ATTEMPT_META));
+    }
+    if ($ticket === null || $ticket['order'] !== $order->get_id() || $ticket['state'] !== 'started' || !in_array($id, $tickets, true)) {
+        return false;
+    }
+    if (!$returning) {
+        return true;
+    }
+
+    // The webhook can win between this check and the HTTP request. Run the processor here
+    // so the gateway never turns our refusal into a failed order and a customer notice.
+    $refused = false;
+    $observe = static function (mixed $response, array $arguments, string $url) use ($id, &$refused): mixed {
+        if (is_wp_error($response) && $response->get_error_code() === 'tresen_payment_closed' && captured_order($arguments, $url) === $id) {
+            $refused = true;
+        }
+        return $response;
+    };
+    add_filter('pre_http_request', $observe, PHP_INT_MAX, 3);
+    try {
+        PPCP::container()->get('wcgateway.order-processor')->process($order);
+    } catch (RuntimeException $error) {
+        if (!$refused) {
+            throw $error;
+        }
+    } finally {
+        remove_action('pre_http_request', $observe, PHP_INT_MAX);
+    }
+    return false;
 }
 
 /**
@@ -89,10 +134,15 @@ function register_paypal(?string $return_url): void
  */
 function register_paypal_return(string $return_url): void
 {
-    $returning = static fn(): bool => ($_GET['wc-ajax'] ?? null) === 'ppc-return-url'
-        && is_string($_GET['token'] ?? null) && ticket_state($_GET['token']) !== null;
+    $returning = static function (?WC_Order $order = null): bool {
+        if (($_GET['wc-ajax'] ?? null) !== 'ppc-return-url' || !is_string($_GET['token'] ?? null)) {
+            return false;
+        }
+        $ticket = read_attempt(PAYPAL_TICKET . $_GET['token']);
+        return $ticket !== null && ($order === null || $ticket['order'] === $order->get_id());
+    };
     add_filter('woocommerce_get_checkout_url', static fn(string $url): string => $returning() ? $return_url : $url);
-    add_filter('woocommerce_get_return_url', static fn(string $url, ?WC_Order $order = null): string => $order !== null && $returning() ? shop_link($return_url, $order) : $url, 10, 2);
+    add_filter('woocommerce_get_return_url', static fn(string $url, ?WC_Order $order = null): string => $order !== null && $returning($order) ? shop_link($return_url, $order) : $url, 10, 2);
     add_filter('allowed_redirect_hosts', static fn(array $hosts): array => $returning() ? [...$hosts, parse_url($return_url, PHP_URL_HOST)] : $hosts);
 }
 
@@ -111,15 +161,28 @@ function paypal_request(array $data, ?string $return_url): array
     return $data;
 }
 
-function issue_ticket(int $order_id, string $id): void
+function issue_ticket(int $order_id, string $id, string $attempt): void
 {
     $order = wc_get_order($order_id);
     // The ticket exists before the customer gets the link, so no capture can pass unseen.
-    if (!$order instanceof WC_Order || !claim_attempt(PAYPAL_TICKET . $id, 'started') || !attach_order(PAYPAL_TICKET . $id, $order_id)) {
+    if (!$order instanceof WC_Order || !claim_attempt(PAYPAL_TICKET . $id, 'started')) {
         throw new RuntimeException('The payment could not be registered.');
     }
+    if (!attach_order(PAYPAL_TICKET . $id, $order_id)) {
+        move_attempt(PAYPAL_TICKET . $id, 'started', 'closed');
+        throw new RuntimeException('The payment could not be attached to the order.');
+    }
     $order->update_meta_data(PAYPAL_META, [...paypal_tickets($order), $id]);
-    $order->save();
+    $order->save_meta_data();
+    // A cancellation can run before the ticket exists, or while we save its ID.
+    $current = fresh_order($order_id);
+    if (!$current?->has_status(UNPAID) || $current->get_meta(ATTEMPT_META) !== $attempt
+        || !in_array($id, paypal_tickets($current), true) || ticket_state($id) !== 'started') {
+        move_attempt(PAYPAL_TICKET . $id, 'started', 'closed');
+        throw new RuntimeException('The payment no longer belongs to this checkout.');
+    }
+    $current->update_meta_data(PAYPAL_GATEWAY_META, $id);
+    $current->save();
 }
 
 /** @return list<string> The PayPal orders of this order, the oldest first. */
@@ -127,6 +190,33 @@ function paypal_tickets(WC_Order $order): array
 {
     $ids = $order->get_meta(PAYPAL_META);
     return is_array($ids) ? array_values(array_filter($ids, is_string(...))) : [];
+}
+
+/** An unpaid order still needs all its tickets to check or stop a payment. */
+function delete_old_ticket(string $id, int $cutoff): void
+{
+    global $wpdb;
+    $name = PAYPAL_TICKET . $id;
+    $ticket = read_attempt($name);
+    if ($ticket === null || $ticket['time'] >= $cutoff) {
+        return;
+    }
+    $order = $ticket['order'] === 0 ? null : fresh_order($ticket['order']);
+    if ($order !== null && ($order->has_status(UNPAID) || in_array($ticket['state'], ['asking', 'doubtful'], true)
+        || ($order->has_status('cancelled') && $ticket['state'] === 'finished'))) {
+        return;
+    }
+    // A capture can take the ticket between the check and the deletion.
+    $deleted = $wpdb->query($wpdb->prepare(
+        "DELETE FROM {$wpdb->options} WHERE option_name = %s AND option_value = %s",
+        ATTEMPT_OPTION . $name,
+        $ticket['value'],
+    ));
+    if ($deleted === 1 && $order !== null) {
+        $remaining = array_values(array_diff(paypal_tickets($order), [$id]));
+        $remaining === [] ? $order->delete_meta_data(PAYPAL_META) : $order->update_meta_data(PAYPAL_META, $remaining);
+        $order->save_meta_data();
+    }
 }
 
 function ticket_state(string $id): ?string
@@ -177,7 +267,7 @@ function is_declined(mixed $body): bool
 /** Marks the order as paid if PayPal has the money. A failed order also loses its open approvals. */
 function confirm_paypal(WC_Order $order): bool
 {
-    return with_paypal_order($order, static fn(WC_Order $order): bool => end_tickets($order, $order->has_status('failed')));
+    return with_paypal_order($order, static fn(WC_Order $order): bool => end_tickets($order, $order->has_status(['failed', 'cancelled'])));
 }
 
 /** Ends an unfinished payment. The order changes only after nobody can capture money for it. */
@@ -210,18 +300,28 @@ function with_paypal_order(WC_Order $order, callable $task): bool
         return false;
     }
     $order = fresh_order($order->get_id());
-    return $order === null || !$order->has_status(['pending', 'failed']) || $task($order);
+    // If the merchant cancels a paid order, a refund is the task of the merchant.
+    return $order !== null && (!$order->has_status(['pending', 'failed', 'cancelled']) || $order->get_date_paid() !== null || $task($order));
 }
 
 /** WooCommerce can keep an order in memory, but another request can change it at any time. */
 function fresh_order(int $id): ?WC_Order
 {
     clean_post_cache($id);
-    try {
-        return new WC_Order($id);
-    } catch (Throwable) {
+    // HPOS caches the database rows separately from the order object.
+    $container = wc_get_container();
+    $container->get(OrderCache::class)->remove($id);
+    $cleared = $container->get(OrdersTableDataStore::class)->clear_cached_data([$id]);
+    // HPOS only clears metadata for rows it found in the cache.
+    if (!$cleared[$id]) {
+        $container->get(OrdersTableDataStoreMeta::class)->clear_cached_data([$id]);
+    }
+    $order = wc_get_order($id);
+    if (!$order instanceof WC_Order) {
         return null;
     }
+    $order->read_meta_data(true);
+    return $order;
 }
 
 /**
@@ -241,7 +341,7 @@ function end_tickets(WC_Order $order, bool $close): bool
             wc_get_logger()->error('PayPal payment: ' . $error::class, ['source' => 'tresen', 'order' => $order->get_id()]);
             return false;
         }
-        if (fresh_order($order->get_id())?->has_status(UNPAID) !== true) {
+        if (fresh_order($order->get_id())?->has_status(PAYPAL_UNSETTLED) === false) {
             // This payment finished the order.
             return true;
         }
@@ -273,9 +373,14 @@ function settle_ticket(WC_Order $order, string $id): bool
         $paypal = paypal_order($id);
         if ($paypal !== null && has_money($paypal)) {
             $current = fresh_order($order->get_id()) ?? throw new RuntimeException('The order is gone.');
-            if ($current->has_status(UNPAID)) {
+            if ($current->has_status(PAYPAL_UNSETTLED)) {
                 // The gateway compares the amount before it accepts the payment.
                 PPCP::container()->get('wcgateway.order-processor')->process_captured_and_authorized($current, $paypal);
+                if (fresh_order($order->get_id())?->has_status(PAYPAL_UNSETTLED) !== false) {
+                    // The cart of the customer stays locked until the merchant changes the order.
+                    wc_get_logger()->error('PayPal has money for an unpaid order. Check the payment and change the order status.', ['source' => 'tresen', 'order' => $order->get_id()]);
+                    return false;
+                }
             }
             $next = 'finished';
         } else {
@@ -314,7 +419,7 @@ function has_money(object $paypal): bool
 {
     foreach ($paypal->purchase_units() as $unit) {
         foreach ($unit->payments()?->captures() ?? [] as $capture) {
-            if ($capture->status()->is('COMPLETED') || $capture->status()->is('PENDING')) {
+            if ($capture->status()->is('COMPLETED') || $capture->status()->is('PENDING') || $capture->status()->is('PARTIALLY_REFUNDED')) {
                 return true;
             }
         }

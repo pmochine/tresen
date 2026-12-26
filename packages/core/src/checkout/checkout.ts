@@ -171,7 +171,8 @@ export function createCheckout(
       untouched &&= isUntouched(order.value) && (gateway === undefined || order.value.gateway === gateway)
       const canCharge = !isChargeless(order.value.gateway)
       // After a timeout, an order can look unpaid although the payment provider has the money.
-      if (outcome.state === 'failed' && canCharge) {
+      // A cancellation from /cancel or /confirm already includes the provider check.
+      if (canCharge && (outcome.state === 'failed' || (outcome.state === 'cancelled' && ask === orders.read))) {
         const confirmed = await orders.confirm(ref)
         outcome = confirmed.ok ? interpretOrder(confirmed.value, gateway) : { state: 'unknown', orderId: ref.id }
         if (!confirmed.ok && stop) next = orders.cancel

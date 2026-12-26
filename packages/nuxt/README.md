@@ -23,7 +23,7 @@ To set the values at runtime, use `NUXT_PUBLIC_TRESEN_BACKEND` and `NUXT_PUBLIC_
 |---|---|
 | `useTresenCart()` | The cart, its last error and all actions that change it. |
 | `useTresenCheckout()` | Places an order with `submit()` and reports `state`, `outcome` and `error`. |
-| `useTresenOrder()` | Reads the last order of this tab with `load()`, for the confirmation page. |
+| `useTresenOrder()` | `load()` checks the order of this tab. Without a reference it recovers an open checkout. |
 | `useTresenCard(container)` | Shows the card field of Stripe and creates the payment for `submit()`. |
 | `useTresenWallet(container, approve)` | Shows the buttons of Apple Pay and Google Pay. |
 
@@ -43,7 +43,7 @@ Show the buttons after the customer entered the address and the shipping method,
 const { status } = useTresenWallet(container, ({ payment, reviewed }) => submit({ customer, payment, reviewed }))
 ```
 
-If the cart changes while the wallet is open, the checkout refuses the order and nobody pays. If the browser has no wallet, or if WooCommerce and Stripe count the currency in different units, the `status` is `unavailable`.
+The buttons refuse clicks while Stripe updates the total. If the update fails, the wallet stops and reports `failed`. If the cart changes while the wallet is open, the checkout refuses the order and nobody pays. If the browser has no wallet, or if WooCommerce and Stripe count the currency in different units, the `status` is `unavailable`.
 
 Stripe shows the buttons only on HTTPS. Turn on both wallets in the payment settings of your Stripe account, and register your domain there for Apple Pay. If the browser does not trust the certificate, Google Pay also hides its button.
 
@@ -58,7 +58,7 @@ const result = await submit({ customer, payment: payPal(), reviewed: cart.value 
 if (result.ok && result.value.state === 'redirect') location.assign(result.value.url)
 ```
 
-PayPal sends the customer to WordPress, and WordPress sends them to your confirmation page. If the customer stops the payment, they also arrive there, and the outcome is `pending`. Then offer `recover()` and `cancel()`, because the cart stays locked. For a PayPal sandbox account, use `payPal({ sandbox: true })`.
+PayPal sends the customer to WordPress, and WordPress sends them to your confirmation page. If the customer stops the payment, they can arrive without a reference. Call `load()` on the confirmation page. If the result is `pending` or `unknown`, offer `recover()` and `cancel()`, because the cart stays locked. For a PayPal sandbox account, use `payPal({ sandbox: true })`.
 
 ## Confirmation page
 

@@ -39,8 +39,9 @@ export function walletAmount({ amount, currency, minorUnit }: Money): { amount: 
 
 /** Shows the buttons of Apple Pay and Google Pay. The browser decides which of them exist. */
 export function createWalletButton({ stripe, cart, approve, report, element = {} }: WalletButtonOptions): WalletButton | null {
-  const total = cart()?.total
-  const start = total ? walletAmount(total) : null
+  const initial = cart()
+  if (!initial) return null
+  const start = walletAmount(initial.total)
   if (!start) return null
   const elements: StripeElements = stripe.elements({
     ...start, mode: 'payment', paymentMethodCreation: 'manual', allowedPaymentMethodTypes: ['card'],
@@ -50,17 +51,57 @@ export function createWalletButton({ stripe, cart, approve, report, element = {}
     // Other buttons of Stripe need their own payment method in WooCommerce.
     paymentMethods: { ...element.paymentMethods, link: 'never', paypal: 'never', klarna: 'never', amazonPay: 'never' },
   })
+  const snapshot = ({ revision, total }: Cart) => ({ revision, total: { ...total } })
+  let displayed = snapshot(initial)
   let reviewed: WalletApproval['reviewed'] | null = null
+  let updating = false
+  let changed = false
+  let failed = false
+
+  function disable() {
+    failed = true
+    reviewed = null
+    report('failed')
+  }
+
+  // Stripe must finish one update before it receives the next one.
+  async function update() {
+    if (failed) return
+    if (updating) {
+      changed = true
+      return
+    }
+    updating = true
+    try {
+      do {
+        changed = false
+        const current = cart()
+        if (!current) return
+        const next = snapshot(current)
+        const amount = walletAmount(next.total)
+        if (!amount) return
+        const { error } = await elements.update(amount)
+        if (error) return disable()
+        displayed = next
+      } while (changed && !failed)
+    } catch {
+      disable()
+    } finally {
+      updating = false
+    }
+  }
 
   button.on('ready', ({ availablePaymentMethods }) => {
-    report(availablePaymentMethods?.applePay || availablePaymentMethods?.googlePay ? 'ready' : 'unavailable')
+    if (!failed) report(availablePaymentMethods?.applePay || availablePaymentMethods?.googlePay ? 'ready' : 'unavailable')
   })
-  button.on('loaderror', () => report('failed'))
+  button.on('loaderror', disable)
   button.on('click', (event) => {
     const current = cart()
-    if (!current || !walletAmount(current.total)) return event.reject()
-    // The wallet shows this amount. If the cart changes while the wallet is open, the checkout refuses the order.
-    reviewed = { revision: current.revision, total: { ...current.total } }
+    reviewed = null
+    if (failed || updating || !current || current.revision !== displayed.revision
+      || current.total.amount !== displayed.total.amount || current.total.currency !== displayed.total.currency
+      || current.total.minorUnit !== displayed.total.minorUnit) return event.reject()
+    reviewed = displayed
     event.resolve()
   })
   button.on('cancel', () => { reviewed = null })
@@ -90,11 +131,10 @@ export function createWalletButton({ stripe, cart, approve, report, element = {}
 
   return {
     mount: (target) => button.mount(target),
-    update() {
-      const latest = cart()?.total
-      const next = latest ? walletAmount(latest) : null
-      if (next) void elements.update(next)
+    update,
+    destroy() {
+      failed = true
+      button.destroy()
     },
-    destroy: () => button.destroy(),
   }
 }

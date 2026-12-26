@@ -172,6 +172,24 @@ describe(`Stripe card (${mode})`, () => {
     })).state).toBe('paid')
   })
 
+  it('ends the open payment of an order that the merchant cancelled', async () => {
+    const { checkout, storage, order } = await interrupted()
+    await control({ status: { id: order, value: 'cancelled' } })
+    // Only an answer of Stripe can open the cart.
+    await control({ lock: order, locked: true })
+    expect(value(await checkout.recover())?.state).toBe('unknown')
+    expect((await storage.read())?.attempt).toBeDefined()
+    await control({ lock: order, locked: false })
+    expect(value(await checkout.recover())?.state).toBe('cancelled')
+    expect((await storage.read())?.attempt).toBeUndefined()
+  })
+
+  it.runIf(mode === 'fake')('records the money that arrived after the merchant cancelled the order', async () => {
+    const { checkout, order } = await interrupted()
+    await control({ status: { id: order, value: 'cancelled' }, authenticated: (await fixtureState({ intentOf: order })).intent })
+    expect(value(await checkout.recover())?.state).toBe('paid')
+  })
+
   it('keeps an interrupted 3D Secure locked until the customer stops it', async () => {
     const { open, cart, storage } = await interrupted()
     expect(await cart.add(fixture.tea, 1)).toMatchObject({ ok: false, error: { code: 'attempt-open' } })

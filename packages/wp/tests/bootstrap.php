@@ -17,6 +17,9 @@ final class Fake
     public static array $routes = [];
     /** @var array<int, object> */
     public static array $orders = [];
+    public static ?WC_Order $cachedOrder = null;
+    public static ?WC_Order $cachedRow = null;
+    public static ?WC_Order $cachedMeta = null;
     public static bool $received_page = false;
     public static int $order_received = 0;
     public static int $decimals = 2;
@@ -25,6 +28,7 @@ final class Fake
     public static function reset(): void
     {
         self::$hooks = self::$routes = self::$orders = [];
+        self::$cachedOrder = self::$cachedRow = self::$cachedMeta = null;
         self::$received_page = false;
         self::$order_received = 0;
         self::$decimals = 2;
@@ -45,7 +49,7 @@ class WC_Order
         private string $gateway = 'bacs',
     ) {
         // With only an ID, WooCommerce reads the saved order.
-        $this->saved = func_num_args() === 1 ? Fake::$orders[$id] ?? null : null;
+        $this->saved = func_num_args() === 1 ? Fake::$cachedRow ?? Fake::$cachedMeta ?? Fake::$orders[$id] ?? null : null;
     }
 
     private ?WC_Order $saved;
@@ -64,6 +68,8 @@ class WC_Order
     public function has_status(string|array $status): bool { return in_array($this->get_status(), (array) $status, true); }
     public function update_status(string $status, string $note = ''): void { $this->saved ? $this->saved->update_status($status) : $this->status = $status; }
     public function save(): void {}
+    public function save_meta_data(): void {}
+    public function read_meta_data(bool $force): void {}
     public function needs_payment(): bool { return $this->status === 'pending'; }
 }
 
@@ -142,7 +148,33 @@ function current_user_can(string $capability): bool { return Fake::$admin && $ca
 function esc_html(string $text): string { return htmlspecialchars($text, ENT_QUOTES); }
 function is_order_received_page(): bool { return Fake::$received_page; }
 function get_query_var(string $name): mixed { return $name === 'order-received' ? Fake::$order_received : ''; }
-function wc_get_order(int $id): object|false { return Fake::$orders[$id] ?? false; }
+function wc_get_order(int $id): object|false { return Fake::$cachedOrder ?? Fake::$cachedRow ?? Fake::$cachedMeta ?? Fake::$orders[$id] ?? false; }
+function wc_get_container(): object
+{
+    return new class {
+        public function get(string $class): object
+        {
+            return match ($class) {
+                Automattic\WooCommerce\Caches\OrderCache::class => new class {
+                    public function remove(int $id): void { Fake::$cachedOrder = null; }
+                },
+                Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore::class => new class {
+                    public function clear_cached_data(array $ids): array
+                    {
+                        $found = Fake::$cachedRow !== null;
+                        if ($found) {
+                            Fake::$cachedRow = Fake::$cachedMeta = null;
+                        }
+                        return array_fill_keys($ids, $found);
+                    }
+                },
+                Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStoreMeta::class => new class {
+                    public function clear_cached_data(array $ids): void { Fake::$cachedMeta = null; }
+                },
+            };
+        }
+    };
+}
 function clean_post_cache(int $id): void {}
 function wc_get_price_decimals(): int { return Fake::$decimals; }
 

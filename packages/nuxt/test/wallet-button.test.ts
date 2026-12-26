@@ -11,7 +11,7 @@ function setup(outcome: Result<Outcome> = paid, created: object = { paymentMetho
   const page: { cart: Cart | null } = { cart: cartOf(1785) }
   const handlers = new Map<string, (event: unknown) => unknown>()
   const button = { on: (name: string, handler: (event: unknown) => unknown) => { handlers.set(name, handler) }, mount: vi.fn(), destroy: vi.fn() }
-  const elements = { create: vi.fn(() => button), update: vi.fn(async () => undefined), submit: vi.fn(async () => ({})) }
+  const elements = { create: vi.fn(() => button), update: vi.fn(async (): Promise<{ error?: object }> => ({})), submit: vi.fn(async () => ({})) }
   const stripe = { elements: vi.fn(() => elements), createPaymentMethod: vi.fn(async () => created) }
   const approve = vi.fn(async (_approval: WalletApproval) => outcome)
   const report = vi.fn()
@@ -99,6 +99,46 @@ describe('wallet button', () => {
     expect(report).toHaveBeenLastCalledWith('unavailable')
     await fire('ready', { availablePaymentMethods: { applePay: false, googlePay: true } })
     expect(report).toHaveBeenLastCalledWith('ready')
+  })
+
+  it.each(['apple_pay', 'google_pay'])('blocks %s until Stripe accepts the latest cart', async (type) => {
+    const { page, wallet, elements, click, confirm, approve } = setup()
+    let finishFirst!: (result: {}) => void
+    let finishLast!: (result: {}) => void
+    const first = new Promise<{}>((resolve) => { finishFirst = resolve })
+    const last = new Promise<{}>((resolve) => { finishLast = resolve })
+    elements.update.mockReturnValueOnce(first).mockReturnValueOnce(last)
+    page.cart = cartOf(2000)
+    expect((await click()).reject).toHaveBeenCalled()
+    wallet?.update()
+    expect((await click()).reject).toHaveBeenCalled()
+    await confirm(type)
+    expect(approve).not.toHaveBeenCalled()
+    page.cart = cartOf(1785, 'r2')
+    wallet?.update()
+    expect(elements.update).toHaveBeenCalledTimes(1)
+    finishFirst({})
+    await first
+    expect((await click()).reject).toHaveBeenCalled()
+    expect(elements.update).toHaveBeenCalledTimes(2)
+    expect(elements.update).toHaveBeenLastCalledWith({ amount: 1785, currency: 'eur' })
+    finishLast({})
+    await last
+    expect((await click()).resolve).toHaveBeenCalled()
+    await confirm(type)
+    expect(approve.mock.calls[0]?.[0].reviewed).toEqual(page.cart)
+  })
+
+  it.each(['error', 'rejection'])('disables the wallet after an update %s', async (failure) => {
+    const { wallet, elements, click, confirm, approve, report } = setup()
+    if (failure === 'error') elements.update.mockResolvedValueOnce({ error: {} })
+    else elements.update.mockRejectedValueOnce(new Error('offline'))
+    wallet?.update()
+    await Promise.resolve()
+    expect((await click()).reject).toHaveBeenCalled()
+    await confirm()
+    expect(approve).not.toHaveBeenCalled()
+    expect(report).toHaveBeenCalledWith('failed')
   })
 
   it('follows the total of the cart', () => {

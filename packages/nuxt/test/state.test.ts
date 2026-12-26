@@ -88,6 +88,25 @@ describe('state', () => {
     expect(state.checkout.state.value).toBe('challenging')
   })
 
+  it('recovers an open checkout without a tab reference', async () => {
+    const { state, orders, checkout } = setup({ ...stored, attempt: { id: 'a', revision: 'c', gateway: 'ppcp-gateway' } })
+    orders.read.mockReturnValue(null)
+    checkout.recover.mockResolvedValueOnce(good({ state: 'unknown' }))
+    expect(await state.order.load()).toEqual(good({ state: 'unknown' }))
+    expect(state.order.outcome.value).toEqual({ state: 'unknown' })
+    expect(state.checkout.open.value).toBe(true)
+    expect(checkout.verify).not.toHaveBeenCalled()
+  })
+
+  it('keeps a return for another order separate from the open checkout', async () => {
+    const ref = { id: 9, key: 'other' }
+    const { state, checkout } = setup({ ...stored, attempt: { id: 'a', revision: 'c', gateway: 'ppcp-gateway', ref } })
+    await state.order.load()
+    expect(checkout.verify).toHaveBeenCalledWith({ id: 7, key: 'k' })
+    expect(checkout.recover).not.toHaveBeenCalled()
+    expect(state.checkout.open.value).toBe(true)
+  })
+
   it('asks for the remembered order only', async () => {
     const { state, orders, checkout } = setup()
     await state.order.load()

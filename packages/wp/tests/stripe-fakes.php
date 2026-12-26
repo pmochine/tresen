@@ -69,7 +69,6 @@ namespace {
     final class WC_Stripe_Order_Helper
     {
         public static bool $locked = false;
-        public static bool $settled = false;
         /** The status that a webhook sets while the request waits for the lock. */
         public static ?string $webhook = null;
         public static bool $deleted = false;
@@ -88,7 +87,6 @@ namespace {
             self::$webhook === null || $current->update_status(self::$webhook);
             return $current;
         }
-        public function is_order_payment_settled(WC_Order $order): bool { return self::$settled; }
         public function get_stripe_intent_id(WC_Order $order): ?string { return self::$intent; }
         public function add_payment_intent_to_order(string $intent, WC_Order $order): void { self::$intent = $intent; }
     }

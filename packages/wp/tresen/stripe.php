@@ -107,7 +107,7 @@ function with_payment_lock(WC_Order $order, callable $task): bool
     try {
         // A webhook can finish the order between the first look and the lock.
         $current = $helper->get_uncached_order($order);
-        if ($current === null || !$current->has_status($statuses) || $helper->is_order_payment_settled($current)) {
+        if ($current === null || !$current->has_status($statuses)) {
             return true;
         }
         $task($current, find_intent($current, $helper));

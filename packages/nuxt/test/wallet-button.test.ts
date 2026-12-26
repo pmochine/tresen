@@ -200,9 +200,9 @@ function expressSetup() {
     express: { countries: ['DE'], destination, choose },
   })
   const confirm = (fields: object = details) => mocks.confirm('apple_pay', fields)
-  const change = (name = 'shippingaddresschange') => {
+  const change = (name = 'shippingaddresschange', address: object = {}) => {
     const event = {
-      address: details.shippingAddress.address,
+      address: { ...details.shippingAddress.address, ...address },
       shippingRate: { id: 'other' },
       resolve: vi.fn(),
       reject: vi.fn(),
@@ -224,6 +224,44 @@ describe('express wallet', () => {
       { id: 'parcel', displayName: 'Parcel', amount: 595 },
       { id: 'other', displayName: 'Other', amount: 476 },
     ] })
+  })
+
+  it('drops a state or postcode that WooCommerce does not know', async () => {
+    const refused: Result<Cart> = { ok: false, error: { kind: 'validation', code: 'rest_invalid_param' } }
+    const { change, click, confirm, destination, approve } = expressSetup()
+    await click()
+    destination.mockResolvedValueOnce(refused)
+    const first = change('shippingaddresschange', { state: 'BE' })
+    await first.done
+    expect(destination.mock.calls.map(([input]) => input)).toEqual([
+      { country: 'DE', city: 'Town', state: 'BE', postcode: '12345' }, { country: 'DE', city: 'Town', postcode: '12345' },
+    ])
+    expect(first.event.resolve).toHaveBeenCalledOnce()
+    destination.mockReset().mockResolvedValueOnce(refused).mockResolvedValue(good(cartOf(2000)))
+    const second = change('shippingaddresschange', { postal_code: '123' })
+    await second.done
+    expect(destination).toHaveBeenLastCalledWith({ country: 'DE' })
+    expect(second.event.resolve).toHaveBeenCalledOnce()
+    await confirm()
+    expect(approve.mock.calls[0]?.[0].customer?.billing).not.toHaveProperty('state')
+  })
+
+  it('reports a cart without a shipping rate as unavailable until it has one', async () => {
+    const { page, wallet, report, fire } = expressSetup()
+    page.cart = { ...cartOf(1785), rates: [] }
+    await fire('ready', { availablePaymentMethods: { googlePay: true } })
+    expect(report).toHaveBeenLastCalledWith('unavailable')
+    page.cart = cartOf(1785)
+    wallet?.update()
+    expect(report).toHaveBeenLastCalledWith('ready')
+  })
+
+  it('opens again if Stripe never reported that the wallet closed', async () => {
+    const { click, confirm, approve } = expressSetup()
+    await click()
+    expect((await click()).resolve).toHaveBeenCalledOnce()
+    await confirm()
+    expect(approve).toHaveBeenCalledOnce()
   })
 
   it.each([{ needsShipping: false }, { packages: [] }, { packages: [0, 1] }, { rates: [] }])(

@@ -1,5 +1,5 @@
 import type {
-  ChangeResolveDetails, ExpressCheckoutAddress, ShippingRate, Stripe, StripeElementLocale,
+  ChangeResolveDetails, ExpressCheckoutAddress, ShippingRate, StripeExpressCheckoutElementShippingAddressChangeEvent as ShippingAddressChange, Stripe, StripeElementLocale,
   StripeExpressCheckoutElementOptions,
 } from '@stripe/stripe-js'
 import type { Address, Cart, CheckoutInput, Customer, Destination, Money, Outcome, Result } from '@tresen/core'
@@ -59,7 +59,7 @@ function shippingRates(cart: Cart): ShippingRate[] | null {
   return rates
 }
 
-function addressFromWallet(name: string | undefined, address: ExpressCheckoutAddress | undefined): Address | null {
+function addressFromWallet(name: string | undefined, address: ExpressCheckoutAddress | undefined, refusedStates: ReadonlySet<string>): Address | null {
   const address1 = address?.line1?.trim()
   const city = address?.city?.trim()
   const postcode = address?.postal_code?.trim()
@@ -70,7 +70,7 @@ function addressFromWallet(name: string | undefined, address: ExpressCheckoutAdd
   return {
     firstName: names.join(' '), lastName, address1, city, postcode, country,
     ...(address?.line2 && { address2: address.line2 }),
-    ...(address?.state && { state: address.state }),
+    ...(address?.state && !refusedStates.has(country) && { state: address.state }),
   }
 }
 
@@ -107,6 +107,10 @@ export function createWalletButton({ stripe, cart, approve, report, locale, elem
   let sheet: { cart: Cart; rejectChange?: () => void } | null = null
   let confirming = false
   let failed = false
+  let loaded = false
+  let offered = false
+  /** Countries whose state names from the wallet are unknown to WooCommerce, which expects DE-BE and not BE. */
+  const refusedStates = new Set<string>()
 
   function disable() {
     failed = true
@@ -151,6 +155,7 @@ export function createWalletButton({ stripe, cart, approve, report, locale, elem
     void updateTotal(() => {
       refreshQueued = false
       const current = cart()
+      reportReady()
       return current && snapshot(current)
     })
   }
@@ -205,14 +210,24 @@ export function createWalletButton({ stripe, cart, approve, report, locale, elem
     }
   }
 
+  /** Express mode needs a rate to show, so a cart without one has no working button. */
+  function reportReady() {
+    if (failed || !loaded) return
+    const current = cart()
+    if (express && !current) return
+    report(offered && (!express || !current || shippingRates(current)) ? 'ready' : 'unavailable')
+  }
   button.on('ready', ({ availablePaymentMethods }) => {
-    if (!failed) report(availablePaymentMethods?.applePay || availablePaymentMethods?.googlePay ? 'ready' : 'unavailable')
+    loaded = true
+    offered = Boolean(availablePaymentMethods?.applePay || availablePaymentMethods?.googlePay)
+    reportReady()
   })
   button.on('loaderror', disable)
   button.on('click', (event) => {
     const current = cart()
-    if (sheet || confirming) return event.reject()
-    reviewed = null
+    if (confirming) return event.reject()
+    // An open wallet covers the button, so this sheet closed without an event.
+    closeSheet()
     if (failed || updating || !current || current.revision !== displayed.revision
       || current.total.amount !== displayed.total.amount || current.total.currency !== displayed.total.currency
       || current.total.minorUnit !== displayed.total.minorUnit) return event.reject()
@@ -233,10 +248,19 @@ export function createWalletButton({ stripe, cart, approve, report, locale, elem
     }
   })
   if (express) {
-    button.on('shippingaddresschange', (event) => {
-      const { country, state, postal_code: postcode, city } = event.address
-      return changeShipping(event, () => express.destination({ country, state, postcode, city }))
-    })
+    /** Wallets shorten some postcodes until the payment. `submit()` still checks the full address. */
+    const findRates = async ({ country, state, postal_code: postcode, city }: ShippingAddressChange['address']) => {
+      const refused = (result: Result<Cart>) => !result.ok && result.error.kind === 'validation'
+      const full = await express.destination({ country, state, postcode, city })
+      if (!refused(full)) return full
+      if (state) {
+        const stateless = await express.destination({ country, postcode, city })
+        if (stateless.ok) refusedStates.add(country)
+        if (!refused(stateless)) return stateless
+      }
+      return express.destination({ country })
+    }
+    button.on('shippingaddresschange', (event) => changeShipping(event, () => findRates(event.address)))
     button.on('shippingratechange', (event) => changeShipping(event, (current) =>
       express.choose(current.packages[0]!, event.shippingRate.id)))
   }
@@ -255,10 +279,10 @@ export function createWalletButton({ stripe, cart, approve, report, locale, elem
       let customer: Customer | null = null
       if (express) {
         const { billingDetails, shippingAddress } = event
-        const billing = addressFromWallet(billingDetails?.name, billingDetails?.address)
+        const billing = addressFromWallet(billingDetails?.name, billingDetails?.address, refusedStates)
         const email = billingDetails?.email?.trim()
         if (!billing || !email) return event.paymentFailed({ reason: 'invalid_billing_address' })
-        const shipping = addressFromWallet(shippingAddress?.name, shippingAddress?.address)
+        const shipping = addressFromWallet(shippingAddress?.name, shippingAddress?.address, refusedStates)
         if (!shipping) return event.paymentFailed({ reason: 'invalid_shipping_address' })
         customer = { billing: { ...billing, email, ...(billingDetails?.phone && { phone: billingDetails.phone }) }, shipping }
       }

@@ -175,6 +175,13 @@ export function createCart(transport: Transport, sessions: SessionStore): { api:
     return { ok: false, error: cart.ok ? { ...error, cart: cart.value } : error }
   }
 
+  /** The revision rotated before the request, so after a refusal the page needs the cart again. */
+  async function refresh(requests: Requests, refused: Result<never>): CartResult {
+    if (refused.ok || refused.error.delivery !== 'rejected' || refused.error.cart || refused.error.code === 'cart-token-expired') return refused
+    const cart = await load(requests)
+    return cart.ok ? { ok: false, error: { ...refused.error, cart: cart.value } } : refused
+  }
+
   async function send(requests: Requests, path: string, body: unknown, changesContents: boolean): CartResult {
     const session = await sessions.read()
     if (!session.ok) return { ok: false, error: { ...session.error, delivery: 'not-sent' } }
@@ -188,7 +195,10 @@ export function createCart(transport: Transport, sessions: SessionStore): { api:
     const known = session.value?.id
     const result = await requests.write(path, body, parseContents, undefined, (current) =>
       !current.attempt && (known === undefined || current.id === known))
-    if (!result.ok) return explain(result, session.value?.id)
+    if (!result.ok) {
+      const refused = await explain(result, session.value?.id)
+      return changesContents ? refresh(requests, refused) : refused
+    }
     const cart = await adopt(result.value)
     return cart.ok ? cart : { ok: false, error: { ...cart.error, delivery: 'unknown' } }
   }

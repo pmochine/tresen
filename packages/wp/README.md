@@ -41,7 +41,8 @@ It assumes WordPress runs at the site root with the usual REST paths.
 # In http
 map "$request_method:$uri" $tresen_client {
     default "";
-    ~^POST:/wp-json/(tresen/v1/attempt|wc/store/v1/checkout)/?$ $binary_remote_addr;
+    ~*^POST:/(index\.php/)?wp-json/(tresen/v1/attempt|wc/store(/v[0-9]+)?/checkout)/?$ $binary_remote_addr;
+    ~*^POST:/(index\.php)?$ $binary_remote_addr;
 }
 limit_req_zone $tresen_client zone=tresen:10m rate=2r/s;
 

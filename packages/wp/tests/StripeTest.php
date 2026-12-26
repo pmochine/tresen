@@ -26,7 +26,7 @@ final class StripeTest extends TestCase
         Fake::reset();
         $GLOBALS['wpdb'] = new FakeDatabase();
         WC_Stripe_API::$requests = WC_Stripe_API::$answers = [];
-        WC_Stripe_Order_Helper::$locked = WC_Stripe_Order_Helper::$settled = false;
+        WC_Stripe_Order_Helper::$locked = false;
         WC_Stripe_Order_Helper::$intent = 'pi_1';
         WC_Stripe_Order_Helper::$webhook = null;
         WC_Stripe_Order_Helper::$deleted = false;
@@ -311,9 +311,6 @@ final class StripeTest extends TestCase
         self::assertSame(503, $this->call('confirm')->status);
         self::assertSame(0, WC_Stripe_Order_Helper::$unlocked);
         WC_Stripe_Order_Helper::$locked = false;
-        WC_Stripe_Order_Helper::$settled = true;
-        $this->call('confirm');
-        WC_Stripe_Order_Helper::$settled = false;
         WC_Stripe_Order_Helper::$intent = '../customers';
         $this->call('confirm');
         $this->call('cancel');

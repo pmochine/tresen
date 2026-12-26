@@ -300,6 +300,15 @@ describe('revision', () => {
     expect(value(await second.cart.get()).revision).toBe(without.revision)
   })
 
+  it('returns the current cart after a refused coupon, so the next checkout matches', async () => {
+    const current = () => json(cartBody({ a: 2 }))
+    const { cart } = setup([() => json({ code: 'woocommerce_rest_cart_coupon_error', message: 'No.' }, 400), current, current])
+    const result = await cart.applyCoupon('typo')
+    if (result.ok) throw new Error('Expected a refusal.')
+    expect(result.error).toMatchObject({ delivery: 'rejected', cart: { coupons: ['spring'] } })
+    expect(value(await cart.get()).revision).toBe(result.error.cart?.revision)
+  })
+
   it.each(['applyCoupon', 'removeCoupon'] as const)('observes an external %s without an item change', async (action) => {
     const withCoupon = [{ code: 'spring' }]
     const stored = action === 'applyCoupon' ? { ...session, cartContents: '{"items":[["a",2]],"coupons":[]}' } : session

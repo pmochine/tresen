@@ -1,0 +1,13 @@
+{
+  "name": "tresen-example-shared",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./format": "./format.ts",
+    "./shop.css": "./shop.css"
+  },
+  "dependencies": {
+    "@tresen/core": "workspace:*"
+  }
+}

@@ -4,6 +4,8 @@ The TypeScript client of [Tresen](https://github.com/pmochine/tresen), a headles
 It manages a guest cart, sends one checkout request and checks the order with WordPress.
 It has no framework or runtime dependencies. You provide the UI and session storage.
 
+Most shops use a package that is built on it: [`@tresen/nuxt`](https://github.com/pmochine/tresen/blob/main/packages/nuxt/README.md), [`@tresen/react`](https://github.com/pmochine/tresen/blob/main/packages/react/README.md) or, for plain JavaScript, [`@tresen/browser`](https://github.com/pmochine/tresen/blob/main/packages/browser/README.md).
+
 ## Install
 
 Install the matching [WordPress plugin](https://github.com/pmochine/tresen/blob/main/packages/wp/README.md) first.
@@ -127,4 +129,4 @@ fields and the reviewed revision and total when called.
 
 ## Other payment methods
 
-[Payments](https://github.com/pmochine/tresen/blob/main/docs/payments.md) covers Stripe and PayPal, also [without Nuxt](https://github.com/pmochine/tresen/blob/main/docs/payments.md#without-nuxt).
+[Payments](https://github.com/pmochine/tresen/blob/main/docs/payments.md) covers Stripe and PayPal, also [with the core only](https://github.com/pmochine/tresen/blob/main/docs/payments.md#with-the-core-only).

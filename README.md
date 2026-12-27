@@ -16,7 +16,7 @@
 <p align="center">
   <a href="docs/getting-started.md">Getting started</a> ·
   <a href="docs/README.md">Documentation</a> ·
-  <a href="examples/nuxt/README.md">Example shop</a> ·
+  <a href="examples/README.md">Example shops</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
@@ -28,7 +28,7 @@
 
 ## What is Tresen?
 
-"Headless" means that your customers never see WordPress. They see the shop that you build, for example with Nuxt, and WooCommerce works in the back.
+"Headless" means that your customers never see WordPress. They see the shop that you build, for example with Nuxt or Next.js, and WooCommerce works in the back.
 
 Products are the easy part of such a shop. The checkout is the hard one: coupons, shipping, taxes, 3D Secure, PayPal, and the customer who closes the tab in the middle of a payment. Tresen does that part.
 
@@ -40,7 +40,7 @@ Products are the easy part of such a shop. The checkout is the hard one: coupons
 
 ```mermaid
 flowchart LR
-  A["🛍️ Your shop<br>Nuxt or TypeScript"] <--> B["🛎️ Tresen<br>cart, payment, order checks"]
+  A["🛍️ Your shop<br>Nuxt, Next.js, TanStack Start<br>or plain JavaScript"] <--> B["🛎️ Tresen<br>cart, payment, order checks"]
   B <--> C["📦 WooCommerce<br>products, stock, orders"]
   C <--> D["💳 Payment provider"]
   classDef shop fill:#f0b43c,stroke:#a85c32,color:#1d2f33
@@ -53,9 +53,23 @@ flowchart LR
   class D pay
 ```
 
+## Works with your framework
+
+| You build with | Use | Status |
+|---|---|---|
+| Nuxt | [`@tresen/nuxt`](docs/getting-started.md) | Tested in a browser |
+| Next.js | [`@tresen/react`](docs/react.md) | Tested in a browser |
+| TanStack Start | [`@tresen/react`](docs/react.md#tanstack-start-and-other-react-apps) | Tested in a browser |
+| Plain JavaScript | [`@tresen/browser`](docs/javascript.md) | Tested in a browser |
+| Svelte, Astro, Solid, Angular, Remix 3 and others | [`@tresen/browser`](docs/javascript.md#use-it-with-another-framework) | Possible, but not tested yet |
+
+You can write TypeScript or JavaScript. The packages contain the types.
+
 ## A small taste
 
-The cart is filled, and `buyer` comes from your address form. This button places the order:
+The cart is filled, and `buyer` comes from your address form. This button places the order.
+
+### Nuxt
 
 `app/components/OrderButton.vue`
 
@@ -79,7 +93,54 @@ async function order() {
 </template>
 ```
 
-[Getting started](docs/getting-started.md) has the complete page with address, shipping and recovery.
+### Next.js, TanStack Start and other React apps
+
+`components/order-button.tsx`
+
+```tsx
+'use client'
+
+import type { Customer } from '@tresen/core'
+import { bankTransfer } from '@tresen/core/bacs'
+import { useTresenCart, useTresenCheckout } from '@tresen/react'
+
+export function OrderButton({ buyer }: { buyer: Customer }) {
+  const { cart } = useTresenCart()
+  const { submit, open, outcome } = useTresenCheckout()
+
+  async function order() {
+    if (cart) await submit({ customer: buyer, payment: bankTransfer(), reviewed: cart })
+  }
+
+  return (
+    <>
+      <button disabled={!cart || open} onClick={order}>Order by bank transfer</button>
+      {outcome && <p>{outcome.state}</p>}
+    </>
+  )
+}
+```
+
+### Plain JavaScript
+
+`order-button.js`
+
+```js
+import { createShop } from '@tresen/browser'
+import { bankTransfer } from '@tresen/core/bacs'
+
+const shop = createShop({ backend: 'https://wp.example' })
+shop.start()
+
+export async function order(buyer) {
+  const { cart } = shop.get().cart
+  if (cart) await shop.checkout.submit({ customer: buyer, payment: bankTransfer(), reviewed: cart })
+}
+
+shop.subscribe(({ checkout }) => console.log(checkout.outcome?.state))
+```
+
+The guides for [Nuxt](docs/getting-started.md), [React](docs/react.md) and [JavaScript](docs/javascript.md) show complete pages.
 
 ## Try it in a few minutes
 
@@ -92,7 +153,7 @@ pnpm install
 pnpm example
 ```
 
-Then open http://localhost:3000 and order some tea.
+Then open http://localhost:3000 and order some tea. This starts the Nuxt shop. For the same shop in another framework, run `pnpm example next`, `pnpm example tanstack` or `pnpm example javascript`.
 
 <img src="docs/images/example-shop.webp" width="100%" alt="The checkout of the example shop with the address, two shipping rates, bank transfer and an order summary with the total">
 
@@ -108,14 +169,16 @@ Then open http://localhost:3000 and order some tea.
 
 Tresen is made for guest orders of physical products. Customer accounts, saved cards and subscriptions are [not supported](docs/how-it-works.md#what-tresen-does-not-do).
 
-You need WooCommerce 11.3.1 or later and PHP 8.2 or later. The Nuxt module needs Nuxt 4.7 or later in the 4.x series.
+You need WooCommerce 11.3.1 or later and PHP 8.2 or later. The Nuxt module needs Nuxt 4.7 or later in the 4.x series, and the React hooks need React 18 or later.
 
 ## What is in the box
 
 | Package | What it is |
 |---|---|
 | [`@tresen/nuxt`](packages/nuxt/README.md) | Composables for Nuxt |
-| [`@tresen/core`](packages/core/README.md) | The TypeScript client. It works without a framework. |
+| [`@tresen/react`](packages/react/README.md) | Hooks for Next.js, TanStack Start and other React apps |
+| [`@tresen/browser`](packages/browser/README.md) | The shop for plain JavaScript and every other framework |
+| [`@tresen/core`](packages/core/README.md) | The client under all of them, without storage and state |
 | [WordPress plugin](packages/wp/README.md) | Checks orders and payments on the server |
 
 ## Contributing

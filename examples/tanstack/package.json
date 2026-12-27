@@ -1,0 +1,29 @@
+{
+  "name": "tresen-example-tanstack",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite dev --host localhost --port 3000",
+    "build": "vite build",
+    "start": "HOST=127.0.0.1 PORT=3000 node .output/server/index.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@tanstack/react-router": "^1.172.0",
+    "@tanstack/react-start": "^1.170.0",
+    "@tresen/react": "workspace:*",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "tresen-example-react-pages": "workspace:*",
+    "tresen-example-shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.0.0",
+    "nitro": "3.0.26122300",
+    "typescript": "~6.0.3",
+    "vite": "^8.0.0"
+  }
+}

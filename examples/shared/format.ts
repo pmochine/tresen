@@ -1,4 +1,4 @@
-import { decodeHtmlEntities, type Amount, type Money, type TresenError } from '@tresen/core'
+import { decodeHtmlEntities, type Amount, type Money, type Outcome, type TresenError } from '@tresen/core'
 
 /** Gives the exact decimal text to the formatter, so no floating point number is involved. */
 export const formatMinor = (amount: number, currency: string, minorUnit: number): string =>
@@ -31,4 +31,17 @@ export function explain(error: TresenError): string {
   if (text !== undefined) return text
   if (error.fields && FIELD_ERRORS.has(error.code)) return decodeHtmlEntities([...new Set(Object.values(error.fields))].join(' '))
   return error.serverMessage === undefined ? `Something went wrong (${error.code}).` : decodeHtmlEntities(error.serverMessage)
+}
+
+export const TITLES: Record<Outcome['state'], string> = {
+  paid: 'Thank you, your payment arrived.',
+  'awaiting-transfer': 'Thank you, we wait for your bank transfer.',
+  'on-hold': 'Thank you, we check your payment.',
+  pending: 'Your payment is not finished.',
+  redirect: 'Your payment is not finished.',
+  unknown: 'We do not know the result of your payment yet.',
+  failed: 'Your payment failed.',
+  cancelled: 'Your order was cancelled.',
+  refunded: 'We refunded your order.',
+  'check-email': 'We cannot find your order. Look at your email before you order again.',
 }

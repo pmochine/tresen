@@ -3,19 +3,6 @@ const { outcome, error, load } = useTresenOrder()
 const loading = ref(true)
 const known = ref(true)
 
-const TITLES: Record<string, string> = {
-  paid: 'Thank you, your payment arrived.',
-  'awaiting-transfer': 'Thank you, we wait for your bank transfer.',
-  'on-hold': 'Thank you, we check your payment.',
-  pending: 'Your payment is not finished.',
-  redirect: 'Your payment is not finished.',
-  unknown: 'We do not know the result of your payment yet.',
-  failed: 'Your payment failed.',
-  cancelled: 'Your order was cancelled.',
-  refunded: 'We refunded your order.',
-  'check-email': 'We cannot find your order. Look at your email before you order again.',
-}
-
 async function check() {
   loading.value = true
   known.value = await load() !== null

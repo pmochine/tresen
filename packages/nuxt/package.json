@@ -28,7 +28,7 @@
   },
   "dependencies": {
     "@nuxt/kit": "^4.7.1",
-    "@stripe/stripe-js": "^10.5.0",
+    "@tresen/browser": "workspace:*",
     "@tresen/core": "workspace:*"
   },
   "peerDependencies": {

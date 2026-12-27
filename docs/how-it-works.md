@@ -13,7 +13,9 @@ Your customers see only your shop. WooCommerce stays in the back and keeps doing
 | Part | Where it runs | What it does |
 |---|---|---|
 | Your shop | Browser | Shows products, forms, texts and the confirmation page. You build it. |
-| [`@tresen/nuxt`](../packages/nuxt/README.md) | Browser | Gives you composables, keeps the cart in step across tabs and saves the session. |
+| [`@tresen/nuxt`](../packages/nuxt/README.md) | Browser | Gives you composables. |
+| [`@tresen/react`](../packages/react/README.md) | Browser | Gives you hooks. |
+| [`@tresen/browser`](../packages/browser/README.md) | Browser | Keeps the cart in step across tabs and saves the session. Nuxt and React use it, and you can use it directly. |
 | [`@tresen/core`](../packages/core/README.md) | Browser | Talks to WooCommerce and runs the checkout. It needs no framework. |
 | [Tresen plugin](../packages/wp/README.md) | WordPress | Remembers every checkout request, checks orders with the payment provider and sends customers back to your shop. |
 

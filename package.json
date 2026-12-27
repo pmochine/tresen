@@ -9,7 +9,7 @@
   },
   "scripts": {
     "check": "pnpm typecheck && pnpm test && pnpm build",
-    "typecheck": "pnpm --filter @tresen/core build && tsc -p packages/core/tsconfig.json --noEmit && tsc -p packages/nuxt/tsconfig.json --noEmit",
+    "typecheck": "pnpm --filter @tresen/core --filter @tresen/browser build && tsc -p packages/core/tsconfig.json --noEmit && tsc -p packages/browser/tsconfig.json --noEmit && tsc -p packages/react/tsconfig.json --noEmit && tsc -p packages/nuxt/tsconfig.json --noEmit",
     "test": "vitest run && pnpm test:php",
     "test:transport": "vitest run transport session money errors token",
     "test:cart": "vitest run cart",
@@ -19,12 +19,11 @@
     "test:php": "composer install --working-dir=packages/wp --quiet && packages/wp/vendor/bin/phpunit --configuration packages/wp/phpunit.xml",
     "test:contract": "bash tests/contract/run.sh",
     "test:stripe": "bash tests/contract/stripe.sh",
-    "typecheck:example": "pnpm build && pnpm --filter tresen-example-nuxt typecheck",
-    "example": "bash examples/nuxt/start.sh",
-    "test:nuxt": "bash tests/browser/run.sh",
-    "test:nuxt:stripe": "bash tests/browser/run.sh stripe",
-    "example:https": "bash examples/nuxt/start.sh https",
-    "test:paypal": "bash tests/contract/paypal.sh"
+    "typecheck:example": "pnpm build && tsc -p examples/react-pages/tsconfig.json && pnpm --filter './examples/*' typecheck",
+    "example": "bash examples/start.sh",
+    "example:https": "bash examples/start.sh nuxt https",
+    "test:paypal": "bash tests/contract/paypal.sh",
+    "test:browser": "bash tests/browser/run.sh"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",

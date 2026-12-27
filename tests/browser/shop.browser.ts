@@ -3,7 +3,10 @@ import { control, pay, result, session, SHOP, toPayment } from './shop.ts'
 
 test('orders with a bank transfer and still knows the order after a reload', async ({ page }) => {
   const problems: string[] = []
-  page.on('console', (message) => { if (/hydration/i.test(message.text())) problems.push(message.text()) })
+  page.on('console', (message) => {
+    // In a production build, React reports a failed hydration only with these numbers.
+    if (/hydration|React error #4(18|2[1-5])/i.test(message.text())) problems.push(message.text())
+  })
   await toPayment(page)
   await page.getByLabel('Bank transfer').check()
   await pay(page)
@@ -54,7 +57,7 @@ test('names the wrong postcode and keeps the address after a visit to the produc
   await page.getByLabel('City').fill('Hamburg')
   await page.getByLabel('Postcode').fill('1')
   await page.getByRole('button', { name: 'Continue' }).click()
-  await expect(page.getByRole('alert')).toContainText(/postcode/i)
+  await expect(page.getByRole('main').getByRole('alert')).toContainText(/postcode/i)
   await page.getByRole('link', { name: 'Tresen example shop' }).click()
   await page.getByRole('link', { name: 'Go to the checkout' }).click()
   await expect(page.getByLabel('City')).toHaveValue('Hamburg')
@@ -110,7 +113,14 @@ test('asks again if the total rose', async ({ page }) => {
 
 test('takes the order from the return link and removes the key from the address', async ({ page }) => {
   await page.goto('/checkout/complete#tresen_order=999999&tresen_key=wc_order_wrong')
-  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page.getByRole('main').getByRole('alert')).toBeVisible()
+  await expect(page).toHaveURL('/checkout/complete')
+  // A router can keep its own copy of the address and write it back later.
+  await page.getByRole('link', { name: 'Go to the checkout' }).click()
+  await expect(page).toHaveURL('/checkout')
+  await page.goBack()
+  await expect(page).toHaveURL('/checkout/complete')
+  await page.waitForTimeout(500)
   expect(page.url()).not.toContain('tresen_key')
 })
 

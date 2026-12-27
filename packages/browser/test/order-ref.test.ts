@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createOrderMemory, takeReturn } from '../src/runtime/order-ref.ts'
+import { createOrderMemory, takeReturn } from '../src/order-ref.ts'
 
 describe('return from WordPress', () => {
   it('takes the reference and keeps the rest of the fragment', () => {

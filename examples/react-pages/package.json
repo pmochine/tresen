@@ -1,0 +1,21 @@
+{
+  "name": "tresen-example-react-pages",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "dependencies": {
+    "@tresen/core": "workspace:*",
+    "@tresen/react": "workspace:*",
+    "tresen-example-shared": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "react": "^19.2.0"
+  }
+}

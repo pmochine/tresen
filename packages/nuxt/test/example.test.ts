@@ -6,7 +6,7 @@ import * as Vue from 'vue'
 import { compileTemplate, parse } from 'vue/compiler-sfc'
 import { renderToString } from 'vue/server-renderer'
 import { decodeHtmlEntities } from '@tresen/core'
-import { explain } from '../../../examples/nuxt/app/utils/format.ts'
+import { explain } from '../../../examples/shared/format.ts'
 
 it('shows server messages as decoded text and explains a damaged session', () => {
   expect(explain({ kind: 'validation', code: 'coupon', serverMessage: 'Coupon &quot;?&quot;' })).toBe('Coupon "?"')
@@ -18,7 +18,7 @@ it('shows server messages as decoded text and explains a damaged session', () =>
 })
 
 it.each(['http', 'https'])('sets the example origin and return URL before starting the %s shop', (scheme) => {
-  const script = fileURLToPath(new URL('../../../examples/nuxt/start.sh', import.meta.url))
+  const script = fileURLToPath(new URL('../../../examples/start.sh', import.meta.url))
   // Only source the shop configuration. Stop before any service starts.
   const config = execFileSync('bash', ['-c', `
     pnpm() { :; }
@@ -30,7 +30,7 @@ it.each(['http', 'https'])('sets the example origin and return URL before starti
       fi
     }
     source "$0"
-  `, script, scheme], { encoding: 'utf8', env: { PATH: process.env.PATH } })
+  `, script, 'nuxt', scheme], { encoding: 'utf8', env: { PATH: process.env.PATH } })
   const origin = `${scheme}://localhost:3000`
   expect(config).toContain(`define('TRESEN_ORIGINS', ['${origin}'])`)
   expect(config).toContain(`define('TRESEN_RETURN_URL', '${origin}/checkout/complete')`)

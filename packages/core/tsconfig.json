@@ -9,5 +9,8 @@
     "src",
     "test",
     "../../tests"
+  ],
+  "exclude": [
+    "../../tests/pack"
   ]
 }

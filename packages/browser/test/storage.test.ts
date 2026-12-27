@@ -1,7 +1,7 @@
 import type { Session } from '@tresen/core'
 import { createClient } from '@tresen/core'
 import { describe, expect, it, vi } from 'vitest'
-import { createBrowserStorage, fingerprint, parseSession, SESSION_KEY } from '../src/runtime/storage.ts'
+import { createBrowserStorage, fingerprint, parseSession, SESSION_KEY } from '../src/storage.ts'
 
 const session = (revision: string, extra: Partial<Session> = {}): Session =>
   ({ id: 's', token: 't', revision, cartRevision: 'c', ...extra })

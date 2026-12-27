@@ -24,11 +24,27 @@ The order gets the state `awaiting-transfer`. WooCommerce sends the bank details
 
 ## Card
 
+In Nuxt, pass a template ref as `container`:
+
 ```ts
 const { complete, status, message, payment } = useTresenCard(container, { locale: 'en' })
 ```
 
-Pass a template ref as `container`. Stripe shows its card field there, so card numbers never touch your shop.
+In React, give the `ref` of the hook to an empty element:
+
+```tsx
+const card = useTresenCard({ locale: 'en' })
+return <div ref={card.ref} />
+```
+
+Without a framework, create the card and mount it. `card.get()` and `card.subscribe()` give you the values:
+
+```js
+const card = createCard(stripeKey, { locale: 'en' })
+card.mount(document.getElementById('card'))
+```
+
+Stripe shows its card field there, so card numbers never touch your shop.
 
 | Value | Use it to |
 |---|---|
@@ -48,12 +64,26 @@ Both options are optional: `locale` sets the language of Stripe Elements, and `e
 
 If you offer both, show one at a time.
 
+In Nuxt:
+
 ```ts
 const { status } = useTresenWallet(container, ({ customer, payment, reviewed }) =>
   submit({ customer: customer ?? details(), payment, reviewed }),
   { express: true },
 )
 ```
+
+In React, the hook gives you the `ref` for an empty element, so there is no `container`:
+
+```tsx
+const wallet = useTresenWallet(({ customer, payment, reviewed }) =>
+  submit({ customer: customer ?? details(), payment, reviewed }),
+  { express: true },
+)
+return <div ref={wallet.ref} />
+```
+
+Without a framework, call `createWallet(shop, stripeKey, element, approve, options)`.
 
 Return the result of `submit()` and pass on the exact `reviewed` cart that you receive. Call `submit()` once per approval. If you collect the address on your page, `customer` is `null`.
 
@@ -96,9 +126,9 @@ every order. `version` is `'v2'` or `'v3'`. `createToken` stands for your own fu
 payPal({ recaptcha: async () => ({ token: await createToken(), version: 'v3' }) })
 ```
 
-## Without Nuxt
+## With the core only
 
-Import `stripeCard` from `@tresen/core/stripe`. The Stripe adapter needs Stripe.js and a function that creates a payment method. If the card comes from a wallet, also set `wallet` to `'apple_pay'` or `'google_pay'`.
+Most shops do not need this. If you use `@tresen/core` without the other packages, import `stripeCard` from `@tresen/core/stripe`. The Stripe adapter needs Stripe.js and a function that creates a payment method. If the card comes from a wallet, also set `wallet` to `'apple_pay'` or `'google_pay'`.
 
 Core gives the adapter's `prepare()` 120 seconds. On timeout it returns
 `payment-preparation-failed`, releases the cart queue and ignores any late

@@ -1,0 +1,19 @@
+{
+  "name": "tresen-example-javascript",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host localhost --port 3000",
+    "build": "vite build",
+    "start": "vite preview --host 127.0.0.1 --port 3000 --strictPort"
+  },
+  "dependencies": {
+    "@tresen/browser": "workspace:*",
+    "@tresen/core": "workspace:*",
+    "tresen-example-shared": "workspace:*"
+  },
+  "devDependencies": {
+    "vite": "^8.0.0"
+  }
+}

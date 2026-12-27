@@ -48,13 +48,12 @@ reports a payment date and says no payment is needed.
 Use `checkout.verify(ref)` to check a specific order. Keep the order key private.
 Use the verified total for the receipt. Amounts are integers in minor units.
 
-To show progress, call `checkout.subscribe(listener)`. It reports the current state and
-every change, for example `preparing`, `submitting`, `challenging` (3D Secure) and
-`verifying`. It returns a function that ends the subscription.
+To show progress, read `state` from `useTresenCheckout()`, or `shop.get().checkout.state` without Nuxt and React.
+It becomes for example `preparing`, `submitting`, `challenging` (3D Secure) and `verifying`.
 
 ## Continue an open payment
 
-While `useTresenCheckout().open` is true, the cart stays locked across tabs.
+While `open` of the checkout is true, the cart stays locked across tabs.
 Offer `recover()` and `cancel()`. Check the [outcome](#read-the-result) of each call.
 Never submit again to find out what happened.
 Do not watch `open` to trigger recovery. That can stop an order another tab is sending.
@@ -75,7 +74,7 @@ Look at `error.code` and write your own message for the customer.
 
 ## Damaged browser storage
 
-`session-damaged` means the module could not read the saved cart or payment
+`session-damaged` means Tresen could not read the saved cart or payment
 attempt. It keeps the saved data. If a customer may have paid, ask them to
 check their order email or contact the shop before ordering again. The shop
 can verify the order with the payment provider. Clearing the data can hide

@@ -3,6 +3,9 @@ import type { TresenState } from './state.ts'
 
 const useState = () => useNuxtApp().$tresen as TresenState
 
+/** The shop behind the composables, for use inside this module. */
+export const useTresenShop = (): TresenState['shop'] => useState().shop
+
 /** The cart of this visitor. It is null on the server and until the first item is in it. */
 export const useTresenCart = (): TresenState['cart'] => useState().cart
 

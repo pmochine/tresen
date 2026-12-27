@@ -28,7 +28,7 @@ These commands need Docker. They start an empty shop in containers and delete it
 | Command | What it tests |
 |---|---|
 | `pnpm test:contract` | The core and the plugin against real WooCommerce versions |
-| `pnpm test:nuxt` | The example shop in a browser |
+| `pnpm test:browser` | The four example shops in a browser. For one of them, add its name, for example `pnpm test:browser next`. |
 | `pnpm test:stripe`, `pnpm test:paypal` | Payments in your own sandbox. Copy the matching lines of `tests/contract/.env.example` to `.env.stripe` or `.env.paypal` in the same folder. |
 
 `pnpm test:pack` needs no Docker. It installs the packages as a shop does and compiles the code examples of the documentation.

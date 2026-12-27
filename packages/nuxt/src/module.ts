@@ -18,7 +18,7 @@ export default defineNuxtModule<ModuleOptions>({
     nuxt.options.build.transpile.push(runtime)
     // Otherwise the development server finds this package late and reloads the page during a checkout.
     nuxt.options.vite.optimizeDeps ??= {}
-    nuxt.options.vite.optimizeDeps.include = [...nuxt.options.vite.optimizeDeps.include ?? [], '@tresen/nuxt > @stripe/stripe-js/pure']
+    nuxt.options.vite.optimizeDeps.include = [...nuxt.options.vite.optimizeDeps.include ?? [], '@tresen/nuxt > @tresen/browser > @stripe/stripe-js/pure']
     addPlugin(resolve('./runtime/plugin'))
     const files = {
       useTresenCart: 'composables', useTresenCheckout: 'composables', useTresenOrder: 'composables',

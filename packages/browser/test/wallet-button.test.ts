@@ -1,7 +1,7 @@
 import type { Stripe } from '@stripe/stripe-js'
 import type { Cart, Customer, Money, Outcome, Result } from '@tresen/core'
 import { describe, expect, it, vi } from 'vitest'
-import { createWalletButton, walletAmount, type WalletApproval, type WalletButtonOptions } from '../src/runtime/wallet-button.ts'
+import { createWalletButton, walletAmount, type WalletApproval, type WalletButtonOptions } from '../src/wallet-button.ts'
 
 const money = (amount: number, currency = 'EUR', minorUnit = 2) => ({ amount, currency, minorUnit }) as Money
 const cartOf = (amount: number, revision = 'r1'): Cart => ({

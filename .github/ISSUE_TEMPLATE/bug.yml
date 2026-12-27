@@ -28,7 +28,7 @@ body:
       value: |
         Version endpoint:
         Tresen packages:
-        Nuxt:
+        Framework (Nuxt, Next.js ...):
         Payment plugin:
         Browser:
     validations:

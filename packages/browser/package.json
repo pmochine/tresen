@@ -1,0 +1,33 @@
+{
+  "name": "@tresen/browser",
+  "version": "0.1.0-alpha.1",
+  "description": "Headless checkout for WooCommerce in the browser, for plain JavaScript and every framework",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pmochine/tresen.git",
+    "directory": "packages/browser"
+  },
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "pnpm build"
+  },
+  "dependencies": {
+    "@stripe/stripe-js": "^10.5.0",
+    "@tresen/core": "workspace:*"
+  }
+}

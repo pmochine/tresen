@@ -44,7 +44,7 @@ sequenceDiagram
 
 For cards and wallets, the browser also talks to Stripe directly. It sends the card data there before the order, and it shows the approval of the bank (3D Secure) after it.
 
-If the items or the total changed in the meantime, no order is placed. You show the new total, and the customer confirms again.
+If the items or the total changed in the meantime, no order is placed. You show the new total, and the customer confirms again. In the last moment before the order, the server still refuses a higher total, but it accepts a lower one.
 
 ## Why the cart locks
 

@@ -47,7 +47,8 @@ export function interpretOrder(order: OrderStatus, gateway?: string): Outcome {
   }
   if (gateway !== undefined && order.gateway !== gateway) return unknown
   if (order.status === 'processing' || order.status === 'completed') {
-    return order.needsPayment ? unknown : { state: 'paid', ...verified }
+    // Cash on delivery reaches these states before anybody paid, but then the payment date is missing.
+    return order.needsPayment || !order.hasPaymentDate ? unknown : { state: 'paid', ...verified }
   }
   if (order.status === 'on-hold') {
     return { state: isOffline(order.gateway) ? 'awaiting-transfer' : 'on-hold', ...verified }

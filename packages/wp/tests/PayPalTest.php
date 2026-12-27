@@ -65,6 +65,14 @@ final class PayPalTest extends TestCase
         self::assertSame('trash', Fake::$orders[7]->get_status());
     }
 
+    public function test_does_not_cancel_a_payment_of_the_wordpress_checkout(): void
+    {
+        Fake::$orders[7] = new WC_Order(status: 'pending', gateway: 'ppcp-gateway');
+        self::assertSame(503, $this->call('cancel')->status);
+        self::assertSame('pending', Fake::$orders[7]->get_status());
+        self::assertSame(200, $this->call('read')->status);
+    }
+
     public function test_stops_an_old_paypal_tab_as_soon_as_the_order_is_in_the_trash(): void
     {
         Fake::$orders[7]->update_status('trash');

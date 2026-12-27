@@ -33,16 +33,17 @@ Check the version endpoint again before you reopen checkout.
 
 ## Limit requests with nginx
 
-Anyone can create entries in the checkout registry. Limit both POST routes.
+Anyone can create entries in the checkout registry, and the payment routes ask the payment provider. Limit these routes for every HTTP method, because WordPress lets a request name another method in a header or in the address.
 This example shares one [rate limit](https://nginx.org/en/docs/http/ngx_http_limit_req_module.html) per IP address.
 It assumes WordPress runs at the site root with the usual REST paths.
 
 ```nginx
 # In http
-map "$request_method:$uri" $tresen_client {
+map "$request_method:$uri:$arg_rest_route" $tresen_client {
     default "";
-    ~*^POST:/(index\.php/)?wp-json/(tresen/v1/attempt|wc/store(/v[0-9]+)?/checkout)/?$ $binary_remote_addr;
-    ~*^POST:/(index\.php)?$ $binary_remote_addr;
+    ~*^[A-Z]+:/(index\.php/)?wp-json/(tresen/v1/(attempt|order(/confirm|/cancel)?)|wc/store(/v[0-9]+)?/checkout)/?: $binary_remote_addr;
+    ~*^[A-Z]+:[^:]*:.+$ $binary_remote_addr;
+    ~*^POST:/(index\.php)?: $binary_remote_addr;
 }
 limit_req_zone $tresen_client zone=tresen:10m rate=2r/s;
 
@@ -50,6 +51,8 @@ limit_req_zone $tresen_client zone=tresen:10m rate=2r/s;
 limit_req zone=tresen burst=10 nodelay;
 limit_req_status 429;
 ```
+
+The last two lines cover the addresses with `rest_route`. The limit slows down simple abuse, but it does not replace a firewall. Without nginx, set the same limit in your firewall or at your host.
 
 Adjust the limits to your traffic. Test with `nginx -t` before you reload nginx.
 

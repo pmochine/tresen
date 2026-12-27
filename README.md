@@ -153,7 +153,7 @@ The guides for [Nuxt](docs/getting-started.md), [React](docs/react.md) and [Java
 
 ## Try it in a few minutes
 
-The example shop starts WordPress, WooCommerce and a finished checkout on your computer. You need Docker, Node 26, pnpm and OpenSSL, but no payment account.
+The example shop starts WordPress, WooCommerce and a finished checkout on your computer. You need Docker, Node 26, pnpm and OpenSSL, but no payment account. The ports 3000 and 8787 must be free. On Windows, use WSL.
 
 ```sh
 git clone https://github.com/pmochine/tresen.git

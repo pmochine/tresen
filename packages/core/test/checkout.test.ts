@@ -737,7 +737,7 @@ describe('verify', () => {
 
   it.each([
     [status('processing', 'card', false, true), 'paid'], [status('completed', 'card', false, true), 'paid'],
-    [status('processing', 'card', true), 'unknown'],
+    [status('processing', 'card', true), 'unknown'], [status('processing', 'cod'), 'unknown'],
     [status('on-hold', 'bacs'), 'awaiting-transfer'], [status('on-hold', 'card'), 'on-hold'],
     [status('pending', 'card', true), 'pending'], [status('checkout-draft', 'card'), 'unknown'],
     [status('failed', 'card', true), 'failed'], [status('failed', 'card', true, true), 'unknown'],

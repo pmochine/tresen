@@ -11,7 +11,10 @@ export interface ClientOptions {
   verificationApi: URL
   fetch: typeof fetch
   session: SessionStorage
-  /** Must return a new unique ID on every call, for example `crypto.randomUUID()`. */
+  /**
+   * Must return a new ID from a cryptographic random source on every call, for example `crypto.randomUUID()`.
+   * The ID of a checkout attempt gives access to its order, so nobody must be able to guess it.
+   */
   randomId: () => string
 }
 

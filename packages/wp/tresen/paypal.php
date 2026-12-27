@@ -275,6 +275,10 @@ function confirm_paypal(WC_Order $order): bool
 /** Ends an unfinished payment. The order changes only after nobody can capture money for it. */
 function cancel_paypal(WC_Order $order): bool
 {
+    // For an order of the WordPress checkout, there is no ticket that could stop an open approval.
+    if (paypal_tickets($order) === [] && !is_attempt_id($order->get_meta(ATTEMPT_META))) {
+        return false;
+    }
     return with_paypal_order($order, static function (WC_Order $order): bool {
         if (!end_tickets($order, true)) {
             return false;

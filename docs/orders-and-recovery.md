@@ -43,8 +43,8 @@ Show this text, because the customer may not need to pay again.
 For an open payment, `checkout.cancel()` asks the provider to stop it.
 Check the returned outcome. A cancellation request can still return `paid`.
 For an order in the trash, the plugin checks the provider before reporting
-`cancelled`. A custom order status counts as `paid` only if WooCommerce
-reports a payment date and says no payment is needed.
+`cancelled`. An order counts as `paid` only if WooCommerce reports a payment
+date and says no payment is needed. So an order with cash on delivery stays `unknown`.
 Use `checkout.verify(ref)` to check a specific order. Keep the order key private.
 Use the verified total for the receipt. Amounts are integers in minor units.
 

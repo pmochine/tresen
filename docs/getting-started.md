@@ -2,7 +2,7 @@
 
 <img src="images/getting-started.webp" width="100%" alt="The headless innkeeper unpacks a brass cash register and puts a bell on a new counter">
 
-This page connects a Nuxt shop to WooCommerce and takes a first order by bank transfer. That needs no payment account, so it is the shortest way to see the whole flow. You can follow it as soon as the packages are on npm.
+This page connects a Nuxt shop to WooCommerce and takes a first order by bank transfer. That needs no payment account, so it is the shortest way to see the whole flow.
 
 Do you use something else? Read the guide for [Next.js, TanStack Start and other React apps](react.md) or for [plain JavaScript and other frameworks](javascript.md).
 
@@ -32,9 +32,6 @@ Follow [the plugin guide](../packages/wp/README.md#install). It takes a ZIP and 
 Then enable direct bank transfer and set up shipping in WooCommerce.
 
 ## 2. Install the packages
-
-> [!NOTE]
-> The packages are not on npm yet, so this command does not work today. Until then, use the [example shop](../examples/README.md).
 
 ```sh
 pnpm add @tresen/nuxt @tresen/core

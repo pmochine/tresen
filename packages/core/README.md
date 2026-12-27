@@ -12,7 +12,7 @@ Install the matching [WordPress plugin](https://github.com/pmochine/tresen/blob/
 It needs PHP 8.2 or later and WooCommerce 11.3.1 or later.
 Allow your shop origin and enable direct bank transfer in WooCommerce.
 
-The packages are not on npm yet. Once they are, install the core with pnpm.
+This is an alpha version, so the interface can still change.
 
 ```sh
 pnpm add @tresen/core

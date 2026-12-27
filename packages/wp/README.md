@@ -6,8 +6,8 @@ The WordPress part of Tresen. It needs WooCommerce 11.3.1 or newer and PHP 8.2 o
 
 The plugin ships as a ZIP. The npm packages and the plugin must have the same version.
 
-1. From the repository root, run `pnpm zip:wp` with the PHP ZIP extension enabled.
-   It writes `dist/tresen-0.1.0-alpha.1.zip` and prints its SHA-256 checksum.
+1. Download `tresen-0.1.0-alpha.1.zip` from [the release on GitHub](https://github.com/pmochine/tresen/releases/tag/v0.1.0-alpha.1).
+   To build it yourself, run `pnpm zip:wp` in the repository with the PHP ZIP extension enabled.
 2. Create `wp-content/mu-plugins` if needed. Extract the ZIP directly into it.
    You should see `mu-plugins/tresen.php` and `mu-plugins/tresen/`.
    The license is in `tresen/LICENSE`. WordPress loads the plugin automatically.

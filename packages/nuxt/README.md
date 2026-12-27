@@ -3,7 +3,7 @@
 The Nuxt module of [Tresen](https://github.com/pmochine/tresen), a headless checkout for WooCommerce.
 It gives you composables for the cart, the checkout and the confirmation page, and it keeps the cart in step across tabs.
 
-> The packages are not on npm yet. You can try the [example shop](https://github.com/pmochine/tresen/tree/main/examples/nuxt).
+> This is an alpha version, so the interface can still change. To look around first, try the [example shop](https://github.com/pmochine/tresen/tree/main/examples/nuxt).
 
 ## Install
 

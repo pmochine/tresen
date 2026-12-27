@@ -8,9 +8,6 @@
 
 Install the [WordPress plugin](../packages/wp/README.md#install) first, and enable direct bank transfer and shipping. The browser needs HTTPS or localhost.
 
-> [!NOTE]
-> The packages are not on npm yet, so this command does not work today. Until then, use the [example shops](../examples/README.md).
-
 ```sh
 pnpm add @tresen/browser @tresen/core
 ```

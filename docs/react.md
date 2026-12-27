@@ -19,9 +19,6 @@ Set `TRESEN_RETURN_URL` in WordPress to the full `/checkout/complete` URL of you
 
 ## 1. Install
 
-> [!NOTE]
-> The packages are not on npm yet, so this command does not work today. Until then, use the [example shops](../examples/README.md).
-
 ```sh
 pnpm add @tresen/react @tresen/core
 ```

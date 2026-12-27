@@ -34,7 +34,7 @@ Products are the easy part of such a shop. The checkout is the hard one: coupons
 
 - **One cart in every tab.** Coupons, shipping rates and taxes come from WooCommerce.
 - **Four ways to pay, and bank transfer.** Cards, Apple Pay, Google Pay and PayPal run through the official WordPress plugins.
-- **No surprise total.** If the price changed since the customer looked, no order is placed until the customer confirms the new total.
+- **No surprise total.** If the total rose since the customer looked, no order is placed until the customer confirms the new total.
 - **No blind second payment.** If a reply gets lost, the cart stays locked until it is clear what happened to the money.
 - **Your design.** Tresen brings no pages and no CSS.
 

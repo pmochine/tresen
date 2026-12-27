@@ -13,6 +13,8 @@ add_filter('pre_http_request', static function (mixed $response, array $argument
     $path = strtok(substr($url, strlen($prefix)), '?');
     $body = is_array($arguments['body'] ?? null) ? $arguments['body'] : [];
     [$status, $answer] = tresen_fake_stripe($arguments['method'] ?? 'GET', $path, $body);
+    // Reports other money than the order asked for, in every payment and charge.
+    $answer = tresen_fake_misreport($answer, (array) get_option('tresen_fixture_misreport', []));
     if (str_contains($url, 'expand[]=payment_method') && is_string($answer['payment_method'] ?? null)) {
         $answer['payment_method'] = ['id' => $answer['payment_method'], 'object' => 'payment_method', 'type' => 'card', 'card' => tresen_fake_card(), 'customer' => null];
     }
@@ -97,6 +99,18 @@ function tresen_fake_stripe(string $method, string $path, array $body): array
         return [200, ['id' => 'acct_fake', 'object' => 'account', 'country' => 'DE', 'default_currency' => 'eur', 'charges_enabled' => true, 'capabilities' => ['card_payments' => 'active']]];
     }
     return [200, ['object' => 'list', 'data' => [], 'has_more' => false]];
+}
+
+/** @param array<string, int|string> $money Fields "amount" and "currency". */
+function tresen_fake_misreport(array $answer, array $money): array
+{
+    if (in_array($answer['object'] ?? null, ['payment_intent', 'charge'], true)) {
+        $answer = [...$answer, ...$money];
+        return isset($money['amount'], $answer['amount_captured']) ? [...$answer, 'amount_captured' => $money['amount']] : $answer;
+    }
+    return is_array($answer['data'] ?? null)
+        ? [...$answer, 'data' => array_map(static fn(array $item): array => tresen_fake_misreport($item, $money), $answer['data'])]
+        : $answer;
 }
 
 function tresen_fake_card(): array

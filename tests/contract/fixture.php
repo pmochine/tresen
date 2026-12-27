@@ -26,6 +26,9 @@ add_action('rest_api_init', static function (): void {
             if (array_key_exists('fault', $body)) {
                 update_option('tresen_fixture_fault', $body['fault']);
             }
+            if (array_key_exists('misreport', $body)) {
+                update_option('tresen_fixture_misreport', $body['misreport']);
+            }
             if (isset($body['authenticated'])) {
                 // The customer passes 3D Secure in the fake.
                 $intents = get_option('tresen_fixture_intents', []);

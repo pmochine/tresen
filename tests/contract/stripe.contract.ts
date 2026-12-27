@@ -18,7 +18,7 @@ function card(paymentMethod: string, authenticate?: (intentId: string) => Promis
   return { secrets, payment: stripeCard({ stripe, ...(wallet ? { wallet } : {}), createPaymentMethod: async () => ({ paymentMethod: { id: paymentMethod } }) }) }
 }
 
-beforeEach(async () => { await control({ fault: '', capture: true }) })
+beforeEach(async () => { await control({ fault: '', capture: true, misreport: [] }) })
 
 /** An order whose 3D Secure dialog closed without an answer. */
 async function interrupted() {
@@ -201,6 +201,37 @@ describe(`Stripe card (${mode})`, () => {
     const { checkout, order } = await interrupted()
     await control({ status: { id: order, value: 'cancelled' }, authenticated: (await fixtureState({ intentOf: order })).intent })
     expect(value(await checkout.recover())?.state).toBe('paid')
+  })
+
+  const lower = { amount: 100 }
+  const higher = { amount: 999_999 }
+  const foreign = { currency: 'usd' }
+
+  it.runIf(mode === 'fake').each([lower, higher, foreign])('never reports paid if Stripe confirms other money after 3D Secure (%j)', async (misreport) => {
+    const { payment } = card('pm_card_threeDSecure2Required', async (intentId) => {
+      await control({ authenticated: intentId, misreport })
+      return 'succeeded'
+    })
+    const { submit, open, storage, customer, reviewed } = await filled(fixture.tea, 2, payment)
+    expect(value(await submit()).state).toBe('pending')
+    const order = (await storage.read())!.attempt!.ref!.id
+    // Stripe has some money, so nothing may open the cart for another payment.
+    expect(value(await open().checkout.cancel())?.state).toBe('pending')
+    expect((await storage.read())?.attempt).toBeDefined()
+    expect(await open().checkout.submit({ customer, reviewed, payment })).toMatchObject({ ok: false, error: { code: 'attempt-open' } })
+    expect((await fixtureState({ statusOf: order })).orderStatus).toBe('pending')
+  })
+
+  it.runIf(mode === 'fake').each([lower, foreign])('never reports paid if Stripe lists other money after a lost reply (%j)', async (misreport) => {
+    const { submit, open, storage } = await filled(fixture.tea, 2, card('pm_card_visa').payment)
+    await control({ fault: 'stripe-reply-lost', misreport })
+    expect(value(await submit()).state).toBe('unknown')
+    const attempt = (await storage.read())!.attempt!
+    await control({ fault: '', quiet: attempt.id })
+    expect(value(await open().checkout.recover())?.state).toBe('unknown')
+    expect((await storage.read())?.attempt).toBeDefined()
+    // The gateway marks the order as failed, and the plugin does not trust this status.
+    expect((await fixtureState({ statusOf: attempt.ref!.id })).orderStatus).toBe('failed')
   })
 
   it('keeps an interrupted 3D Secure locked until the customer stops it', async () => {

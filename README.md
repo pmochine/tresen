@@ -61,9 +61,18 @@ flowchart LR
 | Next.js | [`@tresen/react`](docs/react.md) | Tested in a browser |
 | TanStack Start | [`@tresen/react`](docs/react.md#tanstack-start-and-other-react-apps) | Tested in a browser |
 | Plain JavaScript | [`@tresen/browser`](docs/javascript.md) | Tested in a browser |
-| Svelte, Astro, Solid, Angular, Remix 3 and others | [`@tresen/browser`](docs/javascript.md#use-it-with-another-framework) | Possible, but not tested yet |
+| React with Vite, React Router, Gatsby | [`@tresen/react`](docs/react.md) | Not tested yet, help wanted |
+| Vue without Nuxt | [`@tresen/browser`](docs/javascript.md#use-it-with-another-framework) | Not tested yet, help wanted |
+| Svelte and SvelteKit | [`@tresen/browser`](docs/javascript.md#use-it-with-another-framework) | Not tested yet, help wanted |
+| Astro | [`@tresen/browser`](docs/javascript.md#use-it-with-another-framework) | Not tested yet, help wanted |
+| Solid and SolidStart | [`@tresen/browser`](docs/javascript.md#use-it-with-another-framework) | Not tested yet, help wanted |
+| Angular | [`@tresen/browser`](docs/javascript.md#use-it-with-another-framework) | Not tested yet, help wanted |
+| Remix 3 | [`@tresen/browser`](docs/javascript.md#use-it-with-another-framework) | Not tested yet, help wanted |
+| Qwik, Preact, Lit, Alpine.js | [`@tresen/browser`](docs/javascript.md#use-it-with-another-framework) | Not tested yet, help wanted |
 
 You can write TypeScript or JavaScript. The packages contain the types.
+
+Is your framework not tested yet, or not in the table? [Add it](CONTRIBUTING.md#add-your-framework). An example shop that passes our browser tests is enough, and you do not need a payment account.
 
 ## A small taste
 
@@ -183,7 +192,7 @@ You need WooCommerce 11.3.1 or later and PHP 8.2 or later. The Nuxt module needs
 
 ## Contributing
 
-Bug reports and ideas are welcome. [The contribution guide](CONTRIBUTING.md) shows how to report them and how to run the tests. If you find a security problem, please follow [the security policy](SECURITY.md) and do not open an issue.
+Bug reports, ideas and [new frameworks](CONTRIBUTING.md#add-your-framework) are welcome. [The contribution guide](CONTRIBUTING.md) shows how to report them and how to run the tests. If you find a security problem, please follow [the security policy](SECURITY.md) and do not open an issue.
 
 ## License
 

@@ -79,7 +79,7 @@ Create one shop for the whole page. Your framework needs only these four parts:
 
 `subscribe()` follows the store contract of Svelte, so a Svelte component can read `$shop.cart`. In other frameworks, copy the state into a signal or into your own component state.
 
-We test Nuxt, Next.js, TanStack Start and plain JavaScript. Svelte, Astro, Solid, Angular and Remix 3 can use this package too, but we did not test them yet. If you try one, [tell us how it went](https://github.com/pmochine/tresen/issues).
+We test Nuxt, Next.js, TanStack Start and plain JavaScript. Other frameworks can use this package too, but we did not test them yet. [The README](../README.md#works-with-your-framework) lists them, and [the contribution guide](../CONTRIBUTING.md#add-your-framework) shows how to add yours.
 
 ## Server rendering
 

@@ -1,0 +1,25 @@
+name: Framework
+description: Ask for a framework, or tell us that you want to add one
+labels: [enhancement]
+body:
+  - type: input
+    id: framework
+    attributes:
+      label: Which framework, and which version?
+    validations:
+      required: true
+  - type: dropdown
+    id: help
+    attributes:
+      label: Do you want to add it?
+      options:
+        - Yes, I want to build the example shop
+        - I can test it
+        - No, I only want to use it
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: What did you try, and what happened?
+      description: Please leave out keys, order links and customer data.

@@ -33,6 +33,19 @@ These commands need Docker. They start an empty shop in containers and delete it
 
 `pnpm test:pack` needs no Docker. It installs the packages as a shop does and compiles the code examples of the documentation.
 
+## Add your framework
+
+Every example is the same small shop, so the same browser tests run against all of them. You add a shop, not a new checkout.
+
+1. Open an issue with the form "Framework", so two people do not build the same one.
+2. Copy the example that is closest to your framework. For a React framework, start with `examples/tanstack` and reuse the pages in `examples/react-pages`. For all others, start with `examples/javascript`.
+3. Keep the texts, the labels and the `data-test` attributes, because the tests look for them. The styles come from `examples/shared`.
+4. Add the name of your example to `examples/start.sh` and to `tests/browser/run.sh`.
+5. Run `pnpm test:browser <name>` until every test passes.
+6. In the README, change the status of your framework to "Tested in a browser".
+
+[The JavaScript guide](docs/javascript.md#use-it-with-another-framework) shows how to connect the shop to the state of a framework. If a framework needs its own package, as Nuxt and React do, please discuss it in the issue first.
+
 ## Send a pull request
 
 1. Add a test that fails without your change.

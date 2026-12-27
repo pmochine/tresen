@@ -1,0 +1,49 @@
+name: Bug report
+description: Something in Tresen does not work as described
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please remove keys, order links and customer data before you paste anything.
+        For a security problem, use the security policy and not this form.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see the problem
+      description: Can you see it in the example shop? That helps most.
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versions
+      description: The first line is the answer of /wp-json/tresen/v1/version on your WordPress.
+      value: |
+        Version endpoint:
+        Tresen packages:
+        Nuxt:
+        Payment plugin:
+        Browser:
+    validations:
+      required: true
+  - type: dropdown
+    id: payment
+    attributes:
+      label: Payment method
+      options: [Bank transfer, Card, Apple Pay, Google Pay, PayPal, None or not relevant]
+    validations:
+      required: true
+  - type: checkboxes
+    id: safe
+    attributes:
+      label: Private data
+      options:
+        - label: This report contains no keys, order links or customer data.
+          required: true

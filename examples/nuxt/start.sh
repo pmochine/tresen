@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Starts the example shop with an empty WordPress in containers. Stop it with Ctrl+C.
-# The shop is only for this computer. It uses the test mode of Stripe and synthetic data.
+# The shop is only for this computer. It uses synthetic data. Without Stripe keys, it offers only bank transfer.
 set -euo pipefail
 cd "$(dirname "$0")"
 NAME=tresen-example
 # The build must not see the keys.
 pnpm --dir ../.. build
-. ../../tests/contract/keys.sh
+if [ -f ../../tests/contract/.env.stripe ]; then . ../../tests/contract/keys.sh; fi
 . ../../tests/contract/paypal-keys.sh
 # Google Pay needs HTTPS, so this creates a certificate that only the development server uses.
 dev_options=()

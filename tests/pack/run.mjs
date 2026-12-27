@@ -5,11 +5,11 @@ import { join } from 'node:path'
 
 const pnpm = (cwd, ...args) => execFileSync('pnpm', args, { cwd, stdio: 'inherit' })
 
-function example(pkg, file) {
-  const readme = readFileSync(`packages/${pkg}/README.md`, 'utf8')
-  const section = readme.split('`' + file + '`').at(1)
+function example(page, file) {
+  const text = readFileSync(page, 'utf8')
+  const section = text.split('`' + file + '`').at(1)
   const code = section?.match(/^\s*```(?:ts|vue)\r?\n([\s\S]*?)\r?\n```/)
-  if (!code) throw new Error(`Missing README example: ${file}`)
+  if (!code) throw new Error(`Missing example in ${page}: ${file}`)
   return code[1]
 }
 
@@ -41,9 +41,11 @@ allowBuilds:
 
   // Compile the actual quick start against the packages a shop would install.
   for (const file of ['nuxt.config.ts', 'app/pages/checkout/index.vue', 'app/pages/checkout/complete.vue']) {
-    writeFileSync(join(app, file), example('nuxt', file))
+    writeFileSync(join(app, file), example('docs/getting-started.md', file))
   }
-  writeFileSync(join(app, 'app/core-example.ts'), example('core', 'checkout.ts'))
+  writeFileSync(join(app, 'app/core-example.ts'), example('packages/core/README.md', 'checkout.ts'))
+  mkdirSync(join(app, 'app/components'))
+  writeFileSync(join(app, 'app/components/OrderButton.vue'), example('README.md', 'app/components/OrderButton.vue'))
 
   process.env.NUXT_TELEMETRY_DISABLED = '1'
   pnpm(app, 'install', '--no-frozen-lockfile')

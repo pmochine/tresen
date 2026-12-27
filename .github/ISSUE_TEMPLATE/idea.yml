@@ -1,0 +1,15 @@
+name: Idea
+description: Suggest a change, or ask before you build something larger
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do, and what is in your way?
+      description: Please leave out keys, order links and customer data.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea

@@ -3,10 +3,11 @@ import { decodeHtmlEntities, type Outcome, type Result } from '@tresen/core'
 import { bankTransfer } from '@tresen/core/bacs'
 import { payPal } from '@tresen/core/paypal'
 
+const { public: { tresen: { stripeKey } } } = useRuntimeConfig()
 const { cart, pending, error: cartError, customer: sendCustomer, shipping } = useTresenCart()
 const { state, open, outcome, error, submit, recover, cancel } = useTresenCheckout()
 const card = useTemplateRef('card')
-const method = ref<'stripe' | 'paypal' | 'bacs'>('stripe')
+const method = ref<'stripe' | 'paypal' | 'bacs'>(stripeKey ? 'stripe' : 'bacs')
 const addressSaved = ref(false)
 const saving = ref(false)
 // The items that the customer saw here. Another tab can change the cart at any time.
@@ -101,7 +102,7 @@ onMounted(async () => {
 
   <p v-else-if="!cart?.items.length && !progress">The cart is empty. <NuxtLink to="/">Go to the products</NuxtLink></p>
 
-  <WalletButtons v-if="cart?.items.length && !unfinished && !addressSaved" express :approve="payWithWallet" :inert="progress !== ''" />
+  <WalletButtons v-if="stripeKey && cart?.items.length && !unfinished && !addressSaved" express :approve="payWithWallet" :inert="progress !== ''" />
 
   <form v-show="cart?.items.length && !unfinished" :inert="progress !== '' || saving" @submit.prevent="addressSaved || saveAddress()">
     <fieldset v-if="addressSaved">
@@ -132,8 +133,8 @@ onMounted(async () => {
 
       <fieldset>
         <legend>3. Payment</legend>
-        <WalletButtons :approve="payWithWallet" />
-        <label class="choice"><input v-model="method" type="radio" value="stripe"> Card</label>
+        <WalletButtons v-if="stripeKey" :approve="payWithWallet" />
+        <label v-if="stripeKey" class="choice"><input v-model="method" type="radio" value="stripe"> Card</label>
         <label v-if="cart.gateways.includes('ppcp-gateway')" class="choice"><input v-model="method" type="radio" value="paypal"> PayPal</label>
         <label class="choice"><input v-model="method" type="radio" value="bacs"> Bank transfer</label>
         <CardField v-if="method === 'stripe'" ref="card" />

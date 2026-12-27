@@ -48,11 +48,11 @@ it('shows only the express wallet before address entry and only the regular wall
     props: { express: Boolean },
     setup: (props) => () => Vue.h('div', { 'data-wallet': props.express ? 'express' : 'regular' }),
   })
-  const page = (addressSaved: boolean) => renderToString(Vue.h({
+  const page = (addressSaved: boolean, stripeKey = 'pk_test_example') => renderToString(Vue.h({
     render,
     components: { WalletButtons, NuxtLink: () => Vue.h('a'), CardField: () => Vue.h('div') },
     setup: () => ({
-      addressSaved, form: {}, progress: '', problem: '', unfinished: false, pending: false, saving: false, payWithWallet: () => {}, cartError: null,
+      stripeKey, addressSaved, form: {}, progress: '', problem: '', unfinished: false, pending: false, saving: false, payWithWallet: () => {}, cartError: null,
       method: 'bacs', formatMoney: () => '', formatGross: () => '', decodeHtmlEntities,
       cart: {
         items: [{ key: 'tea', name: 'Tea &amp; cup', quantity: 2 }], needsShipping: true, rates: [], gateways: [],
@@ -68,4 +68,8 @@ it('shows only the express wallet before address entry and only the regular wall
   expect(after).toMatch(/<form[^]*data-wallet="regular"/)
   expect(after).not.toContain('data-wallet="express"')
   expect(after).toContain('2 × Tea &amp; cup')
+  // Without a Stripe account, the example offers only the bank transfer.
+  const keyless = await page(false, '') + await page(true, '')
+  expect(keyless).not.toMatch(/data-wallet|value="stripe"/)
+  expect(keyless).toContain('value="bacs"')
 })

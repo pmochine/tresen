@@ -1,47 +1,127 @@
-# Tresen
+<p align="center">
+  <img src="docs/images/banner.webp" width="100%" alt="A pub counter with a bell and a brass cash register. The innkeeper is invisible: only a shirt, an apron, a red bow tie and white gloves float behind the counter.">
+</p>
 
-**Tresen** (TRAY-zen), German, noun: the counter where you order, chat, and pay.
+<h1 align="center">Tresen</h1>
 
-Headless checkout for WooCommerce, built on the official Store API. You build the shop. Tresen handles the counter: cart, payment and order checks.
+<p align="center">
+  <em>(TRAY-zen), German, noun: the counter where you order, chat and pay.</em>
+</p>
 
-**Pre-release (0.1.0-alpha.1).** Nothing has been published yet.
-One shop uses Tresen. No customer has paid through it yet. You can try the [example shop](examples/nuxt/README.md) locally.
+<p align="center">
+  <strong>Headless checkout for WooCommerce.</strong><br>
+  You build the shop. Tresen handles the counter.
+</p>
 
-## What you need
+<p align="center">
+  <a href="docs/getting-started.md">Getting started</a> ·
+  <a href="docs/README.md">Documentation</a> ·
+  <a href="examples/nuxt/README.md">Example shop</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
 
-- WordPress with WooCommerce 11.3.1 or later and PHP 8.2 or later.
-- The [Tresen must-use plugin](packages/wp/README.md). Install it from a ZIP.
-  Use the same version as the npm packages.
-- The [TypeScript core](packages/core/README.md). It works without a framework.
-- For Nuxt, use Nuxt 4.7 or later in the 4.x series and Vue 3.5 or later in the 3.x series.
-  The [Nuxt module](packages/nuxt/README.md) needs browser storage and Web Locks.
-  Use HTTPS or localhost.
+---
 
-Once published, install both packages in your Nuxt app.
+> [!IMPORTANT]
+> This is a first alpha version (0.1.0-alpha.1). The packages are not on npm yet.
+> One shop uses Tresen. No customer has paid through it yet.
 
-```sh
-pnpm add @tresen/nuxt @tresen/core
+## What is Tresen?
+
+"Headless" means that your customers never see WordPress. They see the shop that you build, for example with Nuxt, and WooCommerce works in the back.
+
+Products are the easy part of such a shop. The checkout is the hard one: coupons, shipping, taxes, 3D Secure, PayPal, and the customer who closes the tab in the middle of a payment. Tresen does that part.
+
+- **One cart in every tab.** Coupons, shipping rates and taxes come from WooCommerce.
+- **Four ways to pay, and bank transfer.** Cards, Apple Pay, Google Pay and PayPal run through the official WordPress plugins.
+- **No surprise total.** If the price changed since the customer looked, no order is placed until the customer confirms the new total.
+- **No blind second payment.** If a reply gets lost, the cart stays locked until it is clear what happened to the money.
+- **Your design.** Tresen brings no pages and no CSS.
+
+```mermaid
+flowchart LR
+  A["🛍️ Your shop<br>Nuxt or TypeScript"] <--> B["🛎️ Tresen<br>cart, payment, order checks"]
+  B <--> C["📦 WooCommerce<br>products, stock, orders"]
+  C <--> D["💳 Payment provider"]
+  classDef shop fill:#f0b43c,stroke:#a85c32,color:#1d2f33
+  classDef tresen fill:#1f5560,stroke:#163e46,color:#fdf6e7
+  classDef woo fill:#fdf6e7,stroke:#a85c32,color:#1d2f33
+  classDef pay fill:#d9503f,stroke:#8f2d20,color:#ffffff
+  class A shop
+  class B tresen
+  class C woo
+  class D pay
 ```
 
-To work from source, use Node.js 26 or later and pnpm 12.29.0.
-The PHP tests need Composer and PHP 8.4.1 or later. The ZIP build needs PHP with the ZIP extension.
+## A small taste
 
-If saved browser data is damaged, Tresen reports `session-damaged`. Check any
-open payment before [starting again](packages/nuxt/README.md#damaged-browser-storage).
+The cart is filled, and `buyer` comes from your address form. This button places the order:
 
-## Payment tests
+`app/components/OrderButton.vue`
 
-| Method or event | What we have tested |
+```vue
+<script setup lang="ts">
+import type { Customer } from '@tresen/core'
+import { bankTransfer } from '@tresen/core/bacs'
+
+const props = defineProps<{ buyer: Customer }>()
+const { cart } = useTresenCart()
+const { submit, open, outcome } = useTresenCheckout()
+
+async function order() {
+  if (cart.value) await submit({ customer: props.buyer, payment: bankTransfer(), reviewed: cart.value })
+}
+</script>
+
+<template>
+  <button :disabled="!cart || open" @click="order">Order by bank transfer</button>
+  <p v-if="outcome">{{ outcome.state }}</p>
+</template>
+```
+
+[Getting started](docs/getting-started.md) has the complete page with address, shipping and recovery.
+
+## Try it in a few minutes
+
+The example shop starts WordPress, WooCommerce and a finished checkout on your computer. You need Docker, Node 26, pnpm and OpenSSL, but no payment account.
+
+```sh
+git clone https://github.com/pmochine/tresen.git
+cd tresen
+pnpm install
+pnpm example
+```
+
+Then open http://localhost:3000 and order some tea.
+
+<img src="docs/images/example-shop.webp" width="100%" alt="The checkout of the example shop with the address, two shipping rates, bank transfer and an order summary with the total">
+
+## What works today
+
+| Payment method | Test status |
 |---|---|
 | Bank transfer | Automated tests |
-| Stripe card | Automated tests, including 3D Secure |
-| PayPal | Automated tests. We also made a payment by hand in test mode. |
-| Google Pay via Stripe | Automated wallet tests. We also made a payment by hand in test mode. |
-| Apple Pay via Stripe | We opened the wallet by hand. We have not made a payment. |
-| PayPal webhook delivery | Untested |
+| Card (Stripe) | Automated tests, including 3D Secure |
+| Google Pay (Stripe) | Automated tests, and a payment by hand in test mode |
+| Apple Pay (Stripe) | We opened the wallet by hand. We have not made a payment. |
+| PayPal | Automated tests, and a payment by hand in test mode. Webhook delivery is untested. |
 
-Tresen is an independent project. It is not affiliated with or endorsed by Automattic or WooCommerce.
+Tresen is made for guest orders of physical products. Customer accounts, saved cards and subscriptions are [not supported](docs/how-it-works.md#what-tresen-does-not-do).
+
+You need WooCommerce 11.3.1 or later and PHP 8.2 or later. The Nuxt module needs Nuxt 4.7 or later in the 4.x series.
+
+## What is in the box
+
+| Package | What it is |
+|---|---|
+| [`@tresen/nuxt`](packages/nuxt/README.md) | Composables for Nuxt |
+| [`@tresen/core`](packages/core/README.md) | The TypeScript client. It works without a framework. |
+| [WordPress plugin](packages/wp/README.md) | Checks orders and payments on the server |
+
+## Contributing
+
+Bug reports and ideas are welcome. [The contribution guide](CONTRIBUTING.md) shows how to report them and how to run the tests. If you find a security problem, please follow [the security policy](SECURITY.md) and do not open an issue.
 
 ## License
 
-MIT
+Tresen is open source under the [MIT license](LICENSE). It is an independent project. It is not affiliated with or endorsed by Automattic or WooCommerce.

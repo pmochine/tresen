@@ -4,7 +4,7 @@ A small Nuxt shop that shows a full checkout with Tresen. It runs only on your c
 
 ## Start
 
-You need Docker, pnpm, Node 26 and a Stripe sandbox.
+You need Docker, pnpm, Node 26, OpenSSL and a Stripe sandbox.
 
 1. Copy `tests/contract/.env.example` to `tests/contract/.env.stripe` and add the test keys of your sandbox. The script refuses live keys.
 2. Run `pnpm install`.

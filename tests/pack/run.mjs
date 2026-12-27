@@ -25,7 +25,6 @@ try {
     '@tresen/nuxt': 'file:nuxt.tgz',
     '@tresen/core': 'file:core.tgz',
   }
-  if (process.argv.includes('--nuxt-only')) delete dependencies['@tresen/core']
   writeFileSync(join(app, 'package.json'), JSON.stringify({
     private: true, type: 'module', dependencies,
     devDependencies: { typescript: '~6.0.3', 'vue-tsc': '^3.4.0' },

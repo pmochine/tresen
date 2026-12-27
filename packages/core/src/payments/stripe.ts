@@ -45,7 +45,7 @@ async function authenticate(stripe: StripeActions, clientSecret: string): Promis
   throw new Error(`unclear 3D Secure result: ${error?.code ?? error?.type ?? paymentIntent?.status ?? 'empty'}`)
 }
 
-/** Card payments with the plugin "WooCommerce Stripe Gateway". */
+/** Card payments with the plugin "WooCommerce Stripe Payment Gateway". */
 export function stripeCard({ stripe, wallet, createPaymentMethod }: StripeCardOptions): PaymentAdapter {
   return {
     gateway: 'stripe',

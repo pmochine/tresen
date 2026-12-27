@@ -17,7 +17,6 @@
     "zip:wp": "php packages/wp/zip.php",
     "test:pack": "node tests/pack/run.mjs",
     "test:php": "composer install --working-dir=packages/wp --quiet && packages/wp/vendor/bin/phpunit --configuration packages/wp/phpunit.xml",
-    "test:checkout": "vitest run checkout",
     "test:contract": "bash tests/contract/run.sh",
     "test:stripe": "bash tests/contract/stripe.sh",
     "typecheck:example": "pnpm build && pnpm --filter tresen-example-nuxt typecheck",

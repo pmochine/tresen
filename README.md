@@ -5,7 +5,7 @@
 Headless checkout for WooCommerce, built on the official Store API. You build the shop. Tresen handles the counter: cart, payment and order checks.
 
 **Pre-release (0.1.0-alpha.1).** Nothing has been published yet.
-Tresen has not been used in a real shop. You can try the [example shop](examples/nuxt/README.md) locally.
+One shop uses Tresen. No customer has paid through it yet. You can try the [example shop](examples/nuxt/README.md) locally.
 
 ## What you need
 
@@ -24,7 +24,7 @@ pnpm add @tresen/nuxt @tresen/core
 ```
 
 To work from source, use Node.js 26 or later and pnpm 12.29.0.
-The PHP tests need Composer. The ZIP build needs PHP with the ZIP extension.
+The PHP tests need Composer and PHP 8.4.1 or later. The ZIP build needs PHP with the ZIP extension.
 
 If saved browser data is damaged, Tresen reports `session-damaged`. Check any
 open payment before [starting again](packages/nuxt/README.md#damaged-browser-storage).
@@ -37,7 +37,7 @@ open payment before [starting again](packages/nuxt/README.md#damaged-browser-sto
 | Stripe card | Automated tests, including 3D Secure |
 | PayPal | Automated tests. We also made a payment by hand in test mode. |
 | Google Pay via Stripe | Automated wallet tests. We also made a payment by hand in test mode. |
-| Apple Pay via Stripe | Untested |
+| Apple Pay via Stripe | We opened the wallet by hand. We have not made a payment. |
 | PayPal webhook delivery | Untested |
 
 Tresen is an independent project. It is not affiliated with or endorsed by Automattic or WooCommerce.

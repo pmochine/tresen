@@ -147,7 +147,7 @@ A successful call gives you an outcome. Check its `state` before showing a recei
 | `check-email` | The order is gone. Ask the customer to check their email or contact the shop before ordering again. |
 
 A payment gateway can refuse an order without a failed payment. For example, the
-WooCommerce Stripe gateway can refuse a second order with the same email address and cart
+WooCommerce Stripe Payment Gateway can refuse a second order with the same email address and cart
 after the first one was paid. Core then returns `cancelled` with the reason in `serverMessage`.
 Show this text, because the customer may not need to pay again.
 
@@ -159,8 +159,15 @@ reports a payment date and says no payment is needed.
 Use `checkout.verify(ref)` to check a specific order. Keep the order key private.
 Use the verified total for the receipt. Amounts are integers in minor units.
 
+To show progress, call `checkout.subscribe(listener)`. It reports the current state and
+every change, for example `preparing`, `submitting`, `challenging` (3D Secure) and
+`verifying`. It returns a function that ends the subscription.
+
 For other methods, import `payPal` from `@tresen/core/paypal` or `stripeCard` from
 `@tresen/core/stripe`. The Stripe adapter needs Stripe.js and a function that creates a payment method.
+If the card comes from a wallet, also set `wallet` to `'apple_pay'` or `'google_pay'`.
+If the PayPal gateway asks for a reCAPTCHA, pass `payPal({ recaptcha })`. `recaptcha` is an
+async function that returns a new `{ token, version }` for every order. `version` is `'v2'` or `'v3'`.
 Core gives the adapter's `prepare()` 120 seconds. On timeout it returns
 `payment-preparation-failed`, releases the cart queue and ignores any late
 reply. No order is sent for that attempt.

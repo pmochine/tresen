@@ -3,7 +3,7 @@ import { addImports, addPlugin, createResolver, defineNuxtModule } from '@nuxt/k
 export interface ModuleOptions {
   /** Address of your WordPress site, for example https://wp.example. NUXT_PUBLIC_TRESEN_BACKEND replaces it. */
   backend?: string
-  /** Publishable key of Stripe. Only `useTresenCard()` needs it. NUXT_PUBLIC_TRESEN_STRIPE_KEY replaces it. */
+  /** Publishable key of Stripe. Only `useTresenCard()` and `useTresenWallet()` need it. NUXT_PUBLIC_TRESEN_STRIPE_KEY replaces it. */
   stripeKey?: string
 }
 

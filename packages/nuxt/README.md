@@ -225,7 +225,9 @@ Pass a DOM ref to `useTresenCard(container, { locale, element })`. Both options 
 optional. `locale` sets the Stripe Elements language and `element` contains the
 card field options. Enable the pay button when `complete.value` is true. Stripe
 sets it when the card input is complete. It clears when the field empties or
-unmounts. Use the adapter from `payment()` when the field is ready.
+unmounts. `status` is `loading`, `ready` or `failed`. If Stripe loads
+slowly, `failed` can still change to `ready`. `message` holds the current card error from Stripe.
+`payment()` returns the adapter, or `null` while the field is not ready.
 
 ### Apple Pay and Google Pay
 
@@ -248,7 +250,10 @@ const { status } = useTresenWallet(container, ({ customer, payment, reviewed }) 
 In express mode the cart must need shipping and have exactly one parcel with
 at least one WooCommerce rate. The selected rate appears first. The wallet
 shows each rate with tax included. Address and rate changes ask WooCommerce
-for an updated cart. The wallet gives each change 20 seconds to finish.
+for an updated cart. If WooCommerce rejects the state of an address, the wallet asks
+again without the state, and then with the country only. If the request without the
+state succeeds, the wallet leaves the state out of the shipping address.
+The wallet gives each change 20 seconds to finish.
 If a change fails or there is no shipping rate, the wallet cannot approve it.
 Express mode needs an email, a first and last name, a street and a country.
 If the wallet provides a one-word name, it asks the customer to correct that
@@ -265,9 +270,11 @@ receives. Call `submit()` once per approval. The wallet returns `customer: null`
 the page. `submit()` sends the full address and asks for a new approval if the
 revision or total changed.
 
-The button blocks clicks while Stripe updates the total. `status` reports
-`failed` if a Stripe update fails and `unavailable` if the browser lacks a wallet
-or the currency units differ. Enable the wallets in Stripe. Use trusted HTTPS
+The button blocks clicks while Stripe updates the total. `status` starts as
+`loading`. When a wallet is available, it becomes `ready`. If Stripe does not load,
+needs longer than 15 seconds or fails an update, it becomes `failed`. If the browser
+lacks a wallet or the currency units differ, it becomes `unavailable`. In express
+mode, this also happens if the cart does not meet the shipping conditions above. Enable the wallets in Stripe. Use trusted HTTPS
 and register the domain for Apple Pay.
 
 ### PayPal
@@ -276,3 +283,10 @@ Import `payPal` from `@tresen/core/paypal`. Pass `payPal()` as the payment.
 Use `payPal({ sandbox: true })` in test mode. For a `redirect` outcome, call
 `location.assign(result.value.url)` in the same tab. WordPress sends the
 customer back to the confirmation page.
+
+If the gateway asks for a reCAPTCHA, pass a function that creates a new token for
+every order. `version` is `'v2'` or `'v3'`. `createToken` stands for your own function.
+
+```ts
+payPal({ recaptcha: async () => ({ token: await createToken(), version: 'v3' }) })
+```

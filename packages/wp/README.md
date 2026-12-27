@@ -71,7 +71,9 @@ For an order in the trash, `/order`, `/order/confirm` and `/order/cancel` use th
 same checks as cancellation to end open Stripe and PayPal payments. The order
 stays in the trash. The routes return `cancelled` when the payment is clear
 and no money was taken. They return `503` if the provider may still take money,
-already has money or cannot give a clear answer.
+already has money or cannot give a clear answer. For an order in the trash with
+any payment method other than bank transfer, Stripe or PayPal, they always
+return `503`.
 
 ## Before you use a payment method
 

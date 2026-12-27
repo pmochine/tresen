@@ -38,6 +38,7 @@ export async function control(body: object = {}): Promise<number[]> {
 
 interface FixtureState {
   orders: number[]
+  fault: string
   attempts: number
   stripe: 'fake' | 'sandbox'
   intent: string

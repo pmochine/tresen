@@ -72,6 +72,7 @@ add_action('rest_api_init', static function (): void {
             $ids = wc_get_orders(['limit' => -1, 'return' => 'ids', 'status' => 'any', 'type' => 'shop_order']);
             return [
                 'orders' => array_map('intval', $ids),
+                'fault' => get_option('tresen_fixture_fault'),
                 'attempts' => (int) $GLOBALS['wpdb']->get_var("SELECT COUNT(*) FROM {$GLOBALS['wpdb']->options} WHERE option_name LIKE 'tresen_attempt_%'"),
                 'stripe' => get_option('tresen_fixture_stripe'),
                 'expired' => $body['expired'] ?? null,
@@ -90,6 +91,20 @@ add_action('woocommerce_store_api_checkout_order_processed', static function ():
         throw new Exception('Fixture fault');
     }
 });
+
+// One slow request: a hook of another plugin takes long before the payment starts. It goes on
+// when the test changes the fault.
+add_action('woocommerce_store_api_checkout_order_processed', static function (): void {
+    if (get_option('tresen_fixture_fault') !== 'slow-payment') {
+        return;
+    }
+    update_option('tresen_fixture_fault', 'holding');
+    for ($i = 0; $i < 600 && get_option('tresen_fixture_fault') === 'holding'; $i++) {
+        usleep(100_000);
+        wp_cache_delete('alloptions', 'options');
+        wp_cache_delete('tresen_fixture_fault', 'options');
+    }
+}, 100);
 
 // Closes the attempt while the request still runs, as after a long silence of the server.
 add_action('woocommerce_store_api_checkout_update_order_from_request', static function (): void {

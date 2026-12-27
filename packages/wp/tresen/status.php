@@ -66,6 +66,14 @@ function order_response(WP_REST_Request $request, ?callable $action = null): WP_
             return respond(503, ['code' => 'tresen_payment_unclear', 'message' => 'The payment provider gave no clear answer.']);
         }
     }
+    // Without a payment provider, only the running request knows if it still places this order.
+    // Until it ends, the unpaid order must not look as if its payment never started.
+    if ($order !== null && in_array($order->get_payment_method(), ['', 'bacs'], true) && $order->has_status(['checkout-draft', 'pending'])) {
+        $attempt = $order->get_meta(ATTEMPT_META);
+        if (is_attempt_id($attempt) && is_attempt_running($attempt)) {
+            return respond(503, ['code' => 'tresen_payment_unclear', 'message' => 'The checkout request still runs.']);
+        }
+    }
     return $order === null
         ? respond(404, ['code' => 'tresen_order_not_found', 'message' => 'No order matches this reference.'])
         : respond(200, describe_order($order));

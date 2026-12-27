@@ -212,6 +212,59 @@ describe('recovery', () => {
     expect(value(await submit()).state).toBe('awaiting-transfer')
   })
 
+  it('keeps the cart locked while the request of a lost reply still runs', async () => {
+    const before = await control()
+    const { submit, network, open, customer, reviewed, storage } = await filled()
+    let first: Promise<Response> | undefined
+    network.intercept = async (method, path, send) => {
+      if (!isCheckout(method, path) || first) return send()
+      await control({ fault: 'slow-payment' })
+      first = send()
+      while ((await fixtureState()).fault !== 'holding') await new Promise((resolve) => setTimeout(resolve, 100))
+      throw new TypeError('reply lost')
+    }
+    const retry = () => open().checkout.submit({ customer, reviewed, payment: bankTransfer() })
+    const locked = { ok: false, error: { code: 'attempt-open', delivery: 'not-sent' } }
+
+    expect(value(await submit()).state).toBe('unknown')
+    expect(await retry()).toMatchObject(locked)
+    // After a reload, two requests at the same moment.
+    for (const result of await Promise.all([open().checkout.recover(), open().checkout.cancel()])) {
+      expect(value(result)?.state).toBe('unknown')
+    }
+    for (const result of await Promise.all([retry(), retry()])) expect(result).toMatchObject(locked)
+    expect((await storage.read())?.attempt).toBeDefined()
+
+    await control({ fault: '' })
+    expect((await first!).status).toBe(200)
+    expect(value(await open().checkout.recover())?.state).toBe('awaiting-transfer')
+    expect(await control()).toHaveLength(before.length + 1)
+  })
+
+  it('never orders twice while a reply hangs', async () => {
+    const before = await control()
+    const { submit, network, open, customer, reviewed } = await filled()
+    let arrived: (() => void) | undefined
+    const placed = new Promise<void>((resolve) => { arrived = resolve })
+    network.intercept = async (method, path, send) => {
+      const response = await send()
+      if (!isCheckout(method, path)) return response
+      arrived!()
+      return new Promise<Response>(() => undefined)
+    }
+    const hanging = submit()
+    await placed
+    const retry = () => open().checkout.submit({ customer, reviewed, payment: bankTransfer() })
+    for (const result of await Promise.all([retry(), retry()])) {
+      expect(result).toMatchObject({ ok: false, error: { code: 'attempt-open', delivery: 'not-sent' } })
+    }
+    // A reload finds the order. The first tab learns it after its time limit of 30 seconds.
+    network.intercept = (_method, _path, send) => send()
+    expect(value(await open().checkout.recover())?.state).toBe('awaiting-transfer')
+    expect(value(await hanging).state).toBe('awaiting-transfer')
+    expect(await control()).toHaveLength(before.length + 1)
+  })
+
   it('refuses a repeated order', async () => {
     const before = await control()
     const { submit, network } = await filled()

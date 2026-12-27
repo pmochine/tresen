@@ -5,9 +5,11 @@ declare(strict_types=1);
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 use const Tresen\PLUGIN_VERSION;
+use function Tresen\claim_attempt;
 use function Tresen\register_status;
 
 #[RunTestsInSeparateProcesses]
@@ -24,6 +26,23 @@ final class StatusTest extends TestCase
     private function order(mixed $body): WP_REST_Response
     {
         return Fake::$routes['tresen/v1/order']['callback'](new WP_REST_Request($body));
+    }
+
+    /** A free order has no gateway. */
+    #[TestWith(['bacs'])]
+    #[TestWith([''])]
+    public function test_hides_an_unpaid_order_while_its_checkout_request_runs(string $gateway): void
+    {
+        define('WC_VERSION', '11.4.1');
+        $GLOBALS['wpdb'] = new FakeDatabase();
+        $id = '0f8fad5b-d9cb-469f-a165-70867728950e';
+        Fake::$orders[7] = new WC_Order(status: 'pending', gateway: $gateway, meta: ['_tresen_attempt' => $id]);
+        claim_attempt($id, 'started');
+        $body = ['id' => 7, 'key' => 'wc_order_secret'];
+        self::assertSame(503, $this->order($body)->status);
+        // The server killed the request long ago.
+        $GLOBALS['wpdb']->query("UPDATE wp_options SET option_value = '1|started|7'");
+        self::assertSame(200, $this->order($body)->status);
     }
 
     public function test_reports_a_missing_woocommerce(): void

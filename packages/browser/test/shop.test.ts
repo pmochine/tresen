@@ -62,6 +62,24 @@ describe('shop', () => {
     expect(shop.get().cart.cart).toBeNull()
   })
 
+  it('locks this tab from the click until the order ended', async () => {
+    const { shop, checkout, report } = setup()
+    let answer: (result: Result<Outcome>) => void = () => {}
+    checkout.submit.mockImplementationOnce(() => {
+      report('preparing')
+      return new Promise((resolve) => { answer = resolve })
+    })
+    const result = shop.checkout.submit(order())
+    expect(shop.get().checkout).toMatchObject({ state: 'preparing', open: true })
+    // The customer looks at another window and comes back. The session does not know the order yet.
+    await shop.sync()
+    expect(shop.get().checkout.open).toBe(true)
+    report('error')
+    answer(bad('total-changed'))
+    await result
+    expect(shop.get().checkout.open).toBe(false)
+  })
+
   it('takes the cart of a conflict and reports the error until the next success', async () => {
     const { shop, api } = setup()
     api.add.mockResolvedValueOnce(bad('sold-out', { cart: cart('conflict') }))

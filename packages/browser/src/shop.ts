@@ -16,7 +16,10 @@ export interface Browser {
 export interface ShopState {
   /** `cart` is null on the server and until the first item is in it. */
   readonly cart: { readonly cart: Cart | null; readonly error: TresenError | null; readonly pending: boolean }
-  /** `open` is true while a payment is not finished, also if it belongs to another tab or if the page was reloaded. */
+  /**
+   * `open` is true from the click on `submit()` until the payment is finished, also if it belongs to
+   * another tab or if the page was reloaded.
+   */
   readonly checkout: {
     readonly state: CheckoutState
     readonly open: boolean
@@ -47,7 +50,12 @@ export function createStore(browser: Browser | null) {
     store.set({ ...state, [part]: { ...before, ...next } })
   }
 
-  browser?.client.checkout.subscribe((state) => change('checkout', { state }))
+  browser?.client.checkout.subscribe((state) => {
+    // An order locks the cart from the click on, but the session names it only shortly before it leaves.
+    // An error until then means that nothing was sent.
+    const starting = state === 'preparing' || store.get().checkout.state === 'preparing'
+    change('checkout', { state, ...(starting && { open: state !== 'error' }) })
+  })
 
   function need(): Browser {
     if (!browser) throw new Error('Tresen works only in the browser. Call this after the page is shown or in an event handler.')
@@ -73,7 +81,7 @@ export function createStore(browser: Browser | null) {
   async function sync(): Promise<void> {
     const session = await need().storage.read().catch(() => undefined)
     if (session === undefined) return
-    change('checkout', { open: session?.attempt !== undefined })
+    change('checkout', { open: session?.attempt !== undefined || store.get().checkout.state === 'preparing' })
     if (!session) change('cart', { cart: null, error: null })
     else if (!session.attempt) await track((api) => api.get())
   }

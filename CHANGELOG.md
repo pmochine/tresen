@@ -22,6 +22,7 @@ The npm packages and the WordPress plugin always have the same version.
 - Fixed: `submit()` sent a payment for an order that no longer needed one, or none for an order that now needed one. Just before the order, the cart can change at the same total. Now `submit()` asks again.
 - Fixed: if the browser storage was full and the merchant changed an open card order to bank transfer, the confirmation page asked for a transfer although the card payment could still succeed. Now its state is `unknown`. If the page cannot read the browser storage, a bank transfer order is also `unknown`.
 - Fixed in the WordPress plugin: if an order of an online gateway other than Stripe card or PayPal failed or was cancelled, the cart opened although nobody had asked the provider. Now the result is `unknown`, and [the merchant must check the payment](docs/payments.md#other-online-gateways).
+- Fixed: while an order was on its way, the cart buttons of the same tab still worked and did nothing. Now `open` is true from the click on `submit()`.
 
 ## 0.1.0-alpha.1
 

@@ -57,7 +57,8 @@ It becomes for example `preparing`, `submitting`, `challenging` (3D Secure) and 
 ## Continue an open payment
 
 While `open` of the checkout is true, the cart stays locked across tabs.
-Offer `recover()` and `cancel()`. Check the [outcome](#read-the-result) of each call.
+In the tab that orders, it is true from the click on `submit()`. Disable the cart buttons on every page while it is true.
+If no step is running, offer `recover()` and `cancel()`. A running step has the `state` `preparing`, `submitting`, `challenging` or `verifying`. Check the [outcome](#read-the-result) of each call.
 Never submit again to find out what happened.
 Do not watch `open` to trigger recovery. That can stop an order another tab is sending.
 

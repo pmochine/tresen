@@ -52,9 +52,9 @@ final class PayPalTest extends TestCase
         return apply_filters('pre_http_request', false, ['method' => 'POST'], $url);
     }
 
-    private function answer(array|WP_Error $response): void
+    private function answer(array|WP_Error $response, string $url = self::CAPTURE): void
     {
-        do_action('http_api_debug', $response, 'response', 'Requests', ['method' => 'POST'], self::CAPTURE);
+        do_action('http_api_debug', $response, 'response', 'Requests', ['method' => 'POST'], $url);
     }
 
     private function age(int $seconds): void
@@ -459,6 +459,27 @@ final class PayPalTest extends TestCase
         yield 'another currency' => [['value' => '19.99', 'currency_code' => 'USD'], false, '19.99 USD'];
         yield 'captured before' => [['value' => '1.00', 'currency_code' => 'EUR'], true, '1.00 EUR'];
         yield 'no amount' => [null, false, 'an unknown amount'];
+    }
+
+    #[DataProvider('captureAddresses')]
+    public function test_compares_the_money_for_every_form_of_the_address(string $suffix, string $body, string $reported): void
+    {
+        self::assertFalse($this->capture(self::CAPTURE . $suffix));
+        $this->answer(['status' => 201, 'body' => $body], self::CAPTURE . $suffix);
+        self::assertSame('finished', ticket_state(self::ID));
+        Fake::$orders[7]->payment_complete();
+        self::assertSame('on-hold', Fake::$orders[7]->get_status());
+        self::assertStringContainsString("PayPal reports {$reported}", Fake::$orders[7]->notes[0]);
+    }
+
+    public static function captureAddresses(): iterable
+    {
+        $lower = '{"purchase_units":[{"payments":{"captures":[{"status":"COMPLETED","amount":{"value":"1.00","currency_code":"EUR"}}]}}]}';
+        yield 'plain' => ['', $lower, '1.00 EUR'];
+        yield 'slash' => ['/', $lower, '1.00 EUR'];
+        yield 'query' => ['?x=1', $lower, '1.00 EUR'];
+        yield 'both' => ['/?x=1', $lower, '1.00 EUR'];
+        yield 'no capture in the answer' => ['', '{"status":"COMPLETED"}', 'an unknown amount'];
     }
 
     public function test_compares_only_the_money_of_this_order(): void

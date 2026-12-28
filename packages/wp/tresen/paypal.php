@@ -23,8 +23,7 @@ const UNPAID = ['pending', 'failed', 'checkout-draft'];
 const PAYPAL_UNSETTLED = [...UNPAID, 'cancelled', 'trash'];
 /** The ID of an attempt has no underscore, so nobody can read these entries through the attempt route. */
 const PAYPAL_TICKET = 'paypal_';
-const PAYPAL_CAPTURE = '~/v2/checkout/orders/([A-Z0-9]+)/(?:capture|authorize)/?(?:\?.*)?$~D';
-const PAYPAL_ORDER = '~/v2/checkout/orders/([A-Z0-9]+)(?:/capture)?$~D';
+const PAYPAL_ORDER = '~/v2/checkout/orders/([A-Z0-9]+)(/capture|/authorize)?/?$~D';
 
 /**
  * PayPal cannot end an order that nobody paid, so an old PayPal tab can pay for a cancelled
@@ -58,13 +57,16 @@ function register_paypal(?string $return_url): void
     add_filter('pre_http_request', guard_capture(...), PHP_INT_MAX, 3);
     $captured = [];
     add_action('http_api_debug', static function (mixed $response, string $context, string $class, array $arguments, string $url) use (&$captured): void {
-        $money = preg_match(PAYPAL_ORDER, $url, $match) === 1 ? captured_money($response) : null;
-        if ($money !== null) {
-            $captured[$match[1]] = $money;
+        $capturing = captured_order($arguments, $url);
+        $state = $capturing === null ? null : capture_state($response);
+        // PayPal has the money. If the answer does not show the amount, nobody can compare it.
+        $money = captured_money($response) ?? ($state === 'finished' ? ['', ''] : null);
+        $id = paypal_path($url)[1] ?? null;
+        if ($id !== null && $money !== null) {
+            $captured[$id] = $money;
         }
-        $id = captured_order($arguments, $url);
-        if ($id !== null) {
-            move_attempt(PAYPAL_TICKET . $id, 'asking', capture_state($response));
+        if ($capturing !== null) {
+            move_attempt(PAYPAL_TICKET . $capturing, 'asking', $state);
         }
     }, 10, 5);
     // After its own capture, the gateway completes the order and does not compare the money. This
@@ -246,10 +248,17 @@ function ticket_state(string $id): ?string
     return read_attempt(PAYPAL_TICKET . $id)['state'] ?? null;
 }
 
+/** @return array{0?: string, 1?: string, 2?: string} The ID of the PayPal order, and the action if there is one. */
+function paypal_path(string $url): array
+{
+    return preg_match(PAYPAL_ORDER, (string) parse_url($url, PHP_URL_PATH), $match) === 1 ? $match : [];
+}
+
 /** @param array<string, mixed> $arguments */
 function captured_order(array $arguments, string $url): ?string
 {
-    return ($arguments['method'] ?? '') === 'POST' && preg_match(PAYPAL_CAPTURE, $url, $match) === 1 ? $match[1] : null;
+    $path = paypal_path($url);
+    return ($arguments['method'] ?? '') === 'POST' && isset($path[2]) ? $path[1] : null;
 }
 
 /** Every capture of the gateway passes here, also from webhooks and from the return page. */

@@ -312,6 +312,75 @@ final class StripeTest extends TestCase
         yield 'another service' => [new WP_Error('http_request_failed'), 'POST', 'https://example.com/', 200];
     }
 
+    /** The gateway reports a charge before it changes the order. */
+    private function charge(array $charge, string $total = '19.99', string $currency = 'EUR', string $attempt = self::ID): WC_Order
+    {
+        $order = new WC_Order(status: 'pending', total: $total, meta: ['_tresen_attempt' => $attempt], gateway: 'stripe', currency: $currency);
+        watch_stripe(self::ID);
+        do_action('wc_gateway_stripe_process_payment_charge', (object) $charge, $order);
+        return $order;
+    }
+
+    #[DataProvider('rightMoney')]
+    public function test_leaves_an_order_with_the_right_money_alone(array $charge, string $total, string $currency): void
+    {
+        $order = $this->charge($charge, $total, $currency);
+        self::assertSame(['pending', []], [$order->get_status(), $order->notes]);
+        self::assertSame(['pending'], apply_filters('woocommerce_valid_order_statuses_for_payment_complete', ['pending'], $order));
+    }
+
+    public static function rightMoney(): iterable
+    {
+        yield 'captured' => [['captured' => true, 'amount' => 1999, 'amount_captured' => 1999, 'currency' => 'eur'], '19.99', 'EUR'];
+        yield 'reserved' => [['captured' => false, 'amount' => 1999, 'amount_captured' => 0, 'currency' => 'eur'], '19.99', 'EUR'];
+        yield 'without the captured amount' => [['captured' => true, 'amount' => 1999, 'currency' => 'EUR'], '19.99', 'EUR'];
+        yield 'no decimals' => [['captured' => true, 'amount' => 1999, 'amount_captured' => 1999, 'currency' => 'jpy'], '1999', 'JPY'];
+        yield 'three decimals' => [['captured' => true, 'amount' => 19990, 'amount_captured' => 19990, 'currency' => 'kwd'], '19.994', 'KWD'];
+    }
+
+    #[DataProvider('otherMoney')]
+    public function test_holds_an_order_with_other_money(array $charge, string $reported): void
+    {
+        $order = $this->charge($charge);
+        self::assertSame('on-hold', $order->get_status());
+        self::assertCount(1, $order->notes);
+        self::assertStringContainsString($reported, $order->notes[0]);
+        self::assertStringContainsString('19.99 EUR', $order->notes[0]);
+        self::assertSame(!$charge['captured'], str_contains($order->notes[0], 'only reserved'));
+    }
+
+    public static function otherMoney(): iterable
+    {
+        yield 'lower' => [['captured' => true, 'amount' => 100, 'amount_captured' => 100, 'currency' => 'eur'], '1.00 EUR'];
+        yield 'higher' => [['captured' => true, 'amount' => 999999, 'amount_captured' => 999999, 'currency' => 'eur'], '9999.99 EUR'];
+        yield 'another currency' => [['captured' => true, 'amount' => 1999, 'amount_captured' => 1999, 'currency' => 'usd'], '19.99 USD'];
+        yield 'reserved' => [['captured' => false, 'amount' => 100, 'amount_captured' => 0, 'currency' => 'eur'], '1.00 EUR'];
+        yield 'captured in part' => [['captured' => true, 'amount' => 1999, 'amount_captured' => 500, 'currency' => 'eur'], '5.00 EUR'];
+        yield 'no amount' => [['captured' => true, 'currency' => 'eur'], 'an unknown amount'];
+        yield 'no currency' => [['captured' => true, 'amount' => 1999], 'an unknown amount'];
+    }
+
+    public function test_compares_only_the_order_of_this_attempt(): void
+    {
+        foreach (['', 'another-attempt'] as $attempt) {
+            self::assertSame('pending', $this->charge(['captured' => true, 'amount' => 100, 'currency' => 'eur'], attempt: $attempt)->get_status());
+        }
+    }
+
+    public function test_only_the_merchant_accepts_other_money(): void
+    {
+        $order = $this->charge(['captured' => true, 'amount' => 100, 'currency' => 'eur']);
+        $payable = static fn(): array => apply_filters('woocommerce_valid_order_statuses_for_payment_complete', ['on-hold', 'pending'], $order);
+        $reviewed = static fn(bool $change): bool => apply_filters('wc_stripe_webhook_review_change_order_status', $change, $order);
+        self::assertSame([[], false], [$payable(), $reviewed(true)]);
+        // The merchant opens the order for another payment.
+        $order->update_status('pending');
+        self::assertSame([['on-hold', 'pending'], true, false], [$payable(), $reviewed(true), $reviewed(false)]);
+        // Other reasons for "on-hold" stay as they are.
+        $order = new WC_Order(status: 'on-hold', gateway: 'stripe');
+        self::assertSame([['on-hold', 'pending'], true], [$payable(), $reviewed(true)]);
+    }
+
     public function test_keeps_unpaid_orders_that_stripe_could_have_charged(): void
     {
         $expires = static fn(bool $cancel = true): bool => apply_filters('woocommerce_cancel_unpaid_order', $cancel, Fake::$orders[7]);

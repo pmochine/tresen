@@ -44,6 +44,8 @@ interface FixtureState {
   intent: string
   expired: boolean | null
   orderStatus: string | null
+  paid: boolean
+  notes: string[]
   intentStatus: string | null
 }
 

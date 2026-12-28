@@ -39,6 +39,19 @@ add_action('rest_api_init', static function (): void {
             if (isset($body['capture'])) {
                 update_option('woocommerce_stripe_settings', [...get_option('woocommerce_stripe_settings'), 'capture' => $body['capture'] ? 'yes' : 'no']);
             }
+            if (isset($body['webhook'])) {
+                // The gateway handles an event of Stripe, after the check of the signature.
+                $order = wc_get_order($body['webhook']['id']);
+                $charge = $order->get_transaction_id();
+                [, $object] = tresen_fake_stripe('GET', "charges/{$charge}", []);
+                $handler = new WC_Stripe_Webhook_Handler();
+                $event = static fn(array $object): object => json_decode(wp_json_encode(['id' => 'evt_fake', 'data' => ['object' => $object]]));
+                match ($body['webhook']['type']) {
+                    'charge.captured' => $handler->process_webhook_capture($event([...$object, 'captured' => true])),
+                    'review.opened' => $handler->process_review_opened($event(['charge' => $charge, 'reason' => 'rule'])),
+                    'review.closed' => $handler->process_review_closed($event(['charge' => $charge, 'reason' => 'approved', 'closed_reason' => 'approved'])),
+                };
+            }
             if (isset($body['lock'])) {
                 // Another request, for example a webhook, holds the payment lock of the gateway.
                 $order = wc_get_order($body['lock']);
@@ -81,6 +94,9 @@ add_action('rest_api_init', static function (): void {
                 'expired' => $body['expired'] ?? null,
                 'intent' => isset($body['intentOf']) ? wc_get_order($body['intentOf'])->get_meta('_stripe_intent_id') : '',
                 'orderStatus' => isset($body['statusOf']) ? wc_get_order($body['statusOf'])->get_status() : null,
+                'paid' => isset($body['statusOf']) && wc_get_order($body['statusOf'])->get_date_paid() !== null,
+                // Only the merchant can see a private note.
+                'notes' => isset($body['statusOf']) ? array_column(wc_get_order_notes(['order_id' => $body['statusOf'], 'type' => 'internal']), 'content') : [],
                 'intentStatus' => isset($body['intentStatusOf'])
                     ? (get_option('tresen_fixture_intents', [])[$body['intentStatusOf']]['status'] ?? null) : null,
             ];

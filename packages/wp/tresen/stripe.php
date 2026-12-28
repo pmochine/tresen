@@ -9,9 +9,11 @@ use Throwable;
 use WC_Order;
 use WC_Stripe;
 use WC_Stripe_API;
+use WC_Stripe_Helper;
 use WC_Stripe_Order_Helper;
 
 const INTENT_MARK = 'tresen_order';
+const HELD_META = '_tresen_other_money';
 /** The clocks of Stripe and of this server can differ, in seconds. */
 const CLOCK_TOLERANCE = 600;
 /** A busy shop can have more payments than this. Then nobody can say that a payment is missing. */
@@ -27,6 +29,9 @@ function register_stripe(): void
 {
     // Finds the payments of an order at Stripe, even if the gateway could not save them.
     add_filter('wc_stripe_intent_metadata', static fn(array $metadata, WC_Order $order): array => [...$metadata, INTENT_MARK => intent_mark($order)], 10, 2);
+    // A later webhook of the gateway must not accept other money. Only the merchant can do that.
+    add_filter('woocommerce_valid_order_statuses_for_payment_complete', static fn(mixed $statuses, ?WC_Order $order = null): mixed => is_held($order) ? [] : $statuses, PHP_INT_MAX, 2);
+    add_filter('wc_stripe_webhook_review_change_order_status', static fn(mixed $change, ?WC_Order $order = null): mixed => is_held($order) ? false : $change, PHP_INT_MAX, 2);
 }
 
 /** Marks the order as paid if Stripe has the money. Otherwise it changes nothing. */
@@ -190,7 +195,34 @@ function intent_mark(WC_Order $order): string
     return hash('sha256', $order->get_order_key());
 }
 
-/** Remembers during a checkout if Stripe still owes an answer about a payment. */
+/**
+ * Puts the order on hold if Stripe has other money than the order asks for. The customer
+ * cannot pay again, and the merchant must look at the payment.
+ */
+function hold_other_money(WC_Order $order, object $charge): void
+{
+    $currency = $order->get_currency();
+    $expected = WC_Stripe_Helper::get_stripe_amount($order->get_total(), $currency);
+    // Stripe can take less than the bank reserved.
+    $amount = ($charge->captured ?? false) ? $charge->amount_captured ?? $charge->amount ?? null : $charge->amount ?? null;
+    $reported = strtoupper((string) ($charge->currency ?? ''));
+    if ($amount === $expected && $reported === strtoupper($currency)) {
+        return;
+    }
+    $money = is_int($amount) && $reported !== '' ? WC_Stripe_Helper::get_woocommerce_amount_from_stripe_amount($amount, $reported) . " {$reported}" : 'an unknown amount';
+    $total = WC_Stripe_Helper::get_woocommerce_amount_from_stripe_amount($expected, $currency) . " {$currency}";
+    $reserved = ($charge->captured ?? false) ? '' : ' The money is only reserved, and this step captures the order total.';
+    $order->add_order_note("Tresen: Stripe reports {$money}, but this order asks for {$total}. Check the payment at Stripe. To accept the order, change its status to \"Processing\".{$reserved}");
+    $order->update_meta_data(HELD_META, 'yes');
+    $order->update_status('on-hold');
+}
+
+function is_held(?WC_Order $order): bool
+{
+    return $order !== null && $order->has_status('on-hold') && $order->get_meta(HELD_META) === 'yes';
+}
+
+/** Watches the payment during a checkout: does Stripe still owe an answer, and does it have the right money? */
 function watch_stripe(string $attempt): void
 {
     $pays = static fn(array $arguments, string $url): bool =>
@@ -209,6 +241,13 @@ function watch_stripe(string $attempt): void
             $clear ? move_attempt($attempt, 'asking', 'started') : move_attempt($attempt, 'started', 'asking');
         }
     }, 10, 5);
+    // The gateway compares the money after 3D Secure and in webhooks, but not here. It calls this
+    // hook before it changes the order, so nobody sees the order as paid.
+    add_action('wc_gateway_stripe_process_payment_charge', static function (object $charge, WC_Order $order) use ($attempt): void {
+        if ($order->get_meta(ATTEMPT_META) === $attempt) {
+            hold_other_money($order, $charge);
+        }
+    }, 10, 2);
 }
 
 function stripe_intent(string $id): object

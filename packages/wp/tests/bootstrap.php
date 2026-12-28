@@ -47,12 +47,15 @@ class WC_Order
         private ?object $date_paid = null,
         private array $meta = [],
         private string $gateway = 'bacs',
+        private string $currency = 'EUR',
     ) {
         // With only an ID, WooCommerce reads the saved order.
         $this->saved = func_num_args() === 1 ? Fake::$cachedRow ?? Fake::$cachedMeta ?? Fake::$orders[$id] ?? null : null;
     }
 
     private ?WC_Order $saved;
+    /** @var list<string> */
+    public array $notes = [];
 
     public function get_id(): int { return $this->id; }
     public function get_order_key(): string { return $this->key; }
@@ -63,7 +66,8 @@ class WC_Order
     public function delete_meta_data(string $name): void { unset($this->meta[$name]); }
     public function get_date_paid(): ?object { return $this->date_paid; }
     public function get_date_created(): DateTimeImmutable { return new DateTimeImmutable('@1000000'); }
-    public function get_currency(): string { return 'EUR'; }
+    public function get_currency(): string { return $this->currency; }
+    public function add_order_note(string $note): void { $this->notes[] = $note; }
     public function get_payment_method(): string { return $this->gateway; }
     public function has_status(string|array $status): bool { return in_array($this->get_status(), (array) $status, true); }
     public function update_status(string $status, string $note = ''): void { $this->saved ? $this->saved->update_status($status) : $this->status = $status; }

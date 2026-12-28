@@ -134,6 +134,19 @@ Core gives the adapter's `prepare()` 120 seconds. On timeout it returns
 `payment-preparation-failed`, releases the cart queue and ignores any late
 reply. No order is sent for that attempt.
 
+## If Stripe reports other money
+
+Tresen compares the amount and the currency of every card payment with the order. If they differ while the customer places the order, the order goes on hold and `submit()` returns `on-hold`. The customer cannot pay again. A private note in the order shows both amounts.
+
+Look at the payment in Stripe, then decide:
+
+- To accept the order, change its status to "Processing". If the money is only reserved, the Stripe plugin then captures the order total.
+- To refuse it, refund the payment and cancel the order.
+
+Webhooks and an approved review in Stripe do not change such an order. If the money differs after 3D Secure, the order stays unpaid and the cart stays locked. Then the webhook of the Stripe plugin puts the order on hold, or the merchant changes it.
+
+A plugin that changes the amount for Stripe but not the order total, for example for a deposit, also puts every order on hold.
+
 ## Known limits with Stripe
 
 - After a lost connection, the plugin waits 60 seconds before it trusts that Stripe has no payment. During this time the cart stays locked.

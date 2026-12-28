@@ -66,6 +66,24 @@ namespace {
         }
     }
 
+    final class WC_Stripe_Helper
+    {
+        private const array DECIMALS = ['JPY' => 0, 'KWD' => 3];
+
+        public static function get_stripe_amount(string $total, string $currency): int
+        {
+            $amount = (int) round((float) $total * 10 ** (self::DECIMALS[$currency] ?? 2));
+            // Stripe wants a zero as the third decimal.
+            return $currency === 'KWD' ? $amount - $amount % 10 : $amount;
+        }
+
+        public static function get_woocommerce_amount_from_stripe_amount(int $amount, string $currency): string
+        {
+            $decimals = self::DECIMALS[strtoupper($currency)] ?? 2;
+            return number_format($amount / 10 ** $decimals, $decimals, '.', '');
+        }
+    }
+
     final class WC_Stripe_Order_Helper
     {
         public static bool $locked = false;

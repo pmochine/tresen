@@ -207,6 +207,40 @@ describe(`Stripe card (${mode})`, () => {
   const higher = { amount: 999_999 }
   const foreign = { currency: 'usd' }
 
+  const directly = [lower, higher, foreign].flatMap(misreport => [true, false].map(capture => ({ misreport, capture })))
+
+  it.runIf(mode === 'fake').each(directly)('puts the order on hold if Stripe takes other money without 3D Secure (%j)', async ({ misreport, capture }) => {
+    await control({ capture, misreport })
+    const { submit, cart, storage } = await filled(fixture.tea, 2, card('pm_card_visa').payment)
+    const outcome = value(await submit())
+    expect(outcome.state).toBe('on-hold')
+    const order = (outcome as { orderId: number }).orderId
+    // The order is placed, so the customer has nothing left to pay.
+    expect((await storage.read())?.attempt).toBeUndefined()
+    expect(value(await cart.get()).items).toEqual([])
+    const held = await fixtureState({ statusOf: order, misreport: [] })
+    expect(held).toMatchObject({ orderStatus: 'on-hold', paid: false })
+    const reported = { 100: '1.00 EUR', 999_999: '9999.99 EUR' }[(misreport as { amount?: number }).amount ?? 0] ?? '29.75 USD'
+    expect(held.notes.filter(note => note.includes(reported) && note.includes('29.75 EUR'))).toHaveLength(1)
+    // The merchant accepts the payment.
+    expect(await fixtureState({ status: { id: order, value: 'processing' }, statusOf: order })).toMatchObject({ orderStatus: 'processing', paid: true })
+  })
+
+  it.runIf(mode === 'fake').each([
+    { capture: false, events: ['charge.captured'] },
+    { capture: true, events: ['review.opened', 'review.closed'] },
+  ])('keeps the order on hold if a later webhook reports the other money as paid (%j)', async ({ capture, events }) => {
+    const pay = async (misreport: object) => {
+      await control({ capture, misreport })
+      const { submit } = await filled(fixture.tea, 2, card('pm_card_visa').payment)
+      const { orderId } = value(await submit()) as { orderId: number }
+      for (const type of events) await control({ webhook: { id: orderId, type } })
+      return (await fixtureState({ statusOf: orderId })).orderStatus
+    }
+    expect(await pay([])).toBe('processing')
+    expect(await pay(lower)).toBe('on-hold')
+  })
+
   it.runIf(mode === 'fake').each([lower, higher, foreign])('never reports paid if Stripe confirms other money after 3D Secure (%j)', async (misreport) => {
     const { payment } = card('pm_card_threeDSecure2Required', async (intentId) => {
       await control({ authenticated: intentId, misreport })

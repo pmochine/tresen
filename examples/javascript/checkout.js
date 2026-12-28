@@ -26,10 +26,10 @@ function customer() {
   return { billing: { ...address, email }, shipping: address }
 }
 
-function settle(result) {
+function settle(result, cancelling = false) {
   if (!result.ok || !result.value) return
   if (result.value.state === 'redirect') location.assign(result.value.url)
-  else if (PLACED.has(result.value.state)) go('/checkout/complete')
+  else if (PLACED.has(result.value.state)) go(cancelling ? '/checkout/complete?kept' : '/checkout/complete')
 }
 
 /** Explains why the last try did not end with an order. */
@@ -127,7 +127,7 @@ $('pay').addEventListener('click', async () => {
 
 $('reload-checkout').addEventListener('click', () => shop.cart.refresh())
 $('recover').addEventListener('click', async () => settle(await shop.checkout.recover()))
-$('cancel').addEventListener('click', async () => settle(await shop.checkout.cancel()))
+$('cancel').addEventListener('click', async () => settle(await shop.checkout.cancel(), true))
 form.addEventListener('change', draw)
 
 if (card) {

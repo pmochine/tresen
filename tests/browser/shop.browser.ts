@@ -238,3 +238,19 @@ test('names the item that sold out', async ({ page }) => {
   await expect(page.getByTestId('issues')).toContainText('Last piece')
   expect((await control({ stock: { id: last, value: 1 } })).orders).toHaveLength(before)
 })
+
+test('says that the order stays valid if the cancellation came too late', async ({ page }) => {
+  await toPayment(page)
+  await page.getByLabel('Bank transfer').check()
+  await page.route('**/wc/store/v1/checkout', async (route) => {
+    if (route.request().method() === 'POST') await route.fetch()
+    await route.abort()
+  })
+  await page.route('**/tresen/v1/attempt', (route) => route.abort())
+  await pay(page)
+  await expect(page.getByTestId('unfinished')).toBeVisible({ timeout: 30_000 })
+  await page.unrouteAll()
+  await page.getByRole('button', { name: 'Cancel the payment' }).click()
+  await expect(result(page)).toHaveAttribute('data-state', 'awaiting-transfer')
+  await expect(page.getByTestId('kept')).toContainText('stays valid')
+})

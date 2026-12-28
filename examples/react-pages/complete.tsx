@@ -2,7 +2,7 @@
 
 import { useTresenOrder } from '@tresen/react'
 import { useEffect, useState } from 'react'
-import { explain, formatMoney, TITLES } from 'tresen-example-shared/format'
+import { explain, formatMoney, keptNote, TITLES } from 'tresen-example-shared/format'
 import { useSite } from './site.tsx'
 
 export function Complete() {
@@ -26,6 +26,7 @@ export function Complete() {
       {outcome && (
         <>
           <h1 data-test="result" data-state={outcome.state}>{TITLES[outcome.state]}</h1>
+          {keptNote(location.search, outcome.state) && <p className="notice" data-test="kept">{keptNote(location.search, outcome.state)}</p>}
           {'total' in outcome && (
             <dl>
               <dt>Order</dt><dd>{outcome.orderId}</dd>

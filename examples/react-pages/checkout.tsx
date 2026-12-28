@@ -63,10 +63,10 @@ export function Checkout() {
     return { billing: { ...address, email }, shipping: address }
   }
 
-  function settle(result: Result<Outcome | null>) {
+  function settle(result: Result<Outcome | null>, cancelling = false) {
     if (!result.ok || !result.value) return
     if (result.value.state === 'redirect') location.assign(result.value.url)
-    else if (PLACED.has(result.value.state)) go('/checkout/complete')
+    else if (PLACED.has(result.value.state)) go(cancelling ? '/checkout/complete?kept' : '/checkout/complete')
   }
 
   // In development, React runs effects twice, but one recovery is enough.
@@ -78,7 +78,7 @@ export function Checkout() {
     // A real shop must keep this protection, so never invent an address there.
     if (!form.email) setForm({ ...form, email: `customer-${crypto.randomUUID().slice(0, 8)}@example.com` })
     // Continues a payment that a reload interrupted.
-    void recover().then(settle)
+    void recover().then((result) => settle(result))
   })
 
   async function saveAddress(event: FormEvent) {
@@ -122,7 +122,7 @@ export function Checkout() {
           <p>The cart stays locked until it is clear what happened to your payment. So you never pay twice.</p>
           <div className="actions">
             <button onClick={async () => settle(await recover())}>Check again</button>
-            <button onClick={async () => settle(await cancel())}>Cancel the payment</button>
+            <button onClick={async () => settle(await cancel(), true)}>Cancel the payment</button>
           </div>
         </section>
       )}

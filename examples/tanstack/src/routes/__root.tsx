@@ -18,7 +18,7 @@ function Root() {
     <html lang="en">
       <head><HeadContent /></head>
       <body>
-        <Site backend="http://localhost:8787" stripeKey={import.meta.env.VITE_STRIPE_KEY ?? ''} Link={SiteLink} go={(to) => { void navigate({ to }) }}>
+        <Site backend="http://localhost:8787" stripeKey={import.meta.env.VITE_STRIPE_KEY ?? ''} Link={SiteLink} go={(href) => { void navigate({ href }) }}>
           <Outlet />
         </Site>
         <Scripts />

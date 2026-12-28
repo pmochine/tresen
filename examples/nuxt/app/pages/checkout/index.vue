@@ -55,9 +55,9 @@ function see() {
 }
 
 const PLACED = new Set(['paid', 'awaiting-transfer', 'on-hold', 'refunded'])
-async function settle(result: Result<Outcome | null>) {
+async function settle(result: Result<Outcome | null>, cancelling = false) {
   if (result.ok && result.value?.state === 'redirect') location.assign(result.value.url)
-  else if (result.ok && result.value && PLACED.has(result.value.state)) await navigateTo('/checkout/complete')
+  else if (result.ok && result.value && PLACED.has(result.value.state)) await navigateTo(cancelling ? '/checkout/complete?kept' : '/checkout/complete')
 }
 
 const payWithWallet: Parameters<typeof useTresenWallet>[1] = async ({ customer: walletCustomer, payment, reviewed }) => {
@@ -97,7 +97,7 @@ onMounted(async () => {
     <p>The cart stays locked until it is clear what happened to your payment. So you never pay twice.</p>
     <div class="actions">
       <button @click="async () => settle(await recover())">Check again</button>
-      <button @click="async () => settle(await cancel())">Cancel the payment</button>
+      <button @click="async () => settle(await cancel(), true)">Cancel the payment</button>
     </div>
   </section>
 

@@ -50,6 +50,11 @@ export function explain(error: TresenError): string {
 export const issuesOf = (cart: Cart | null): string =>
   cart?.issues.map(({ serverMessage }) => decodeHtmlEntities(serverMessage)).join(' ') ?? ''
 
+/** Explains a cancellation that came too late. The checkout page adds "?kept" to the address of the confirmation. */
+export const keptNote = (address: string, state: Outcome['state']): string =>
+  address.includes('?kept') && ['paid', 'awaiting-transfer', 'on-hold'].includes(state)
+    ? 'It was too late to cancel. Your order was already placed and stays valid. If you do not want it, contact the shop.' : ''
+
 export const TITLES: Record<Outcome['state'], string> = {
   paid: 'Thank you, your payment arrived.',
   'awaiting-transfer': 'Thank you, we wait for your bank transfer.',

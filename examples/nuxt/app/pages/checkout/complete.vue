@@ -1,5 +1,6 @@
 <script setup lang="ts">
 const { outcome, error, load } = useTresenOrder()
+const route = useRoute()
 const loading = ref(true)
 const known = ref(true)
 
@@ -17,6 +18,7 @@ onMounted(check)
   <p v-else-if="error" class="error" role="alert">{{ explain(error) }}</p>
   <template v-else-if="outcome">
     <h1 data-test="result" :data-state="outcome.state">{{ TITLES[outcome.state] }}</h1>
+    <p v-if="keptNote(route.fullPath, outcome.state)" class="notice" data-test="kept">{{ keptNote(route.fullPath, outcome.state) }}</p>
     <dl v-if="'total' in outcome">
       <dt>Order</dt><dd>{{ outcome.orderId }}</dd>
       <dt>Total</dt><dd>{{ formatMoney(outcome.total) }}</dd>

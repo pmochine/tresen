@@ -41,7 +41,9 @@ after the first one was paid. Core then returns `cancelled` with the reason in `
 Show this text, because the customer may not need to pay again.
 
 For an open payment, `checkout.cancel()` asks the provider to stop it.
-Check the returned outcome. A cancellation request can still return `paid`.
+Check the returned outcome. A cancellation request can still return `paid`,
+`awaiting-transfer` or `on-hold`. Then it came too late. Tell the customer that the order
+was placed and stays valid, because a plain "Thank you" looks like a mistake.
 For an order in the trash, the plugin checks the provider before reporting
 `cancelled`. An order counts as `paid` only if WooCommerce reports a payment
 date and says no payment is needed. So an order with cash on delivery stays `unknown`.

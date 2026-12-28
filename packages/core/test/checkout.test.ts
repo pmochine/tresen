@@ -890,6 +890,34 @@ describe('verify', () => {
     expect(await attempt()).toBeDefined()
   })
 
+  describe('while the open attempt does not know its order', () => {
+    const stored: Session = { ...session, attempt: { id: 'x', revision: 'c0', gateway: 'card' } }
+    const look = async (known: () => Reply) => {
+      const { checkout, server, attempt } = setup(stored)
+      server.order = status('on-hold', 'bacs')
+      server.routes['POST /tresen/attempt'] = known
+      return { result: await finished(checkout.verify(ref)), attempt: await attempt() }
+    }
+
+    it('asks for no transfer if it is this order', async () => {
+      const { result, attempt } = await look(() => json({ state: 'finished', order: ref }))
+      expect(result).toEqual({ ok: true, value: { state: 'unknown', orderId: 42 } })
+      expect(attempt).toEqual({ ...stored.attempt, ref })
+    })
+
+    it('asks for no transfer if the registry does not answer', async () => {
+      const { result, attempt } = await look(lost)
+      expect(result).toEqual({ ok: true, value: { state: 'unknown', orderId: 42 } })
+      expect(attempt).toEqual(stored.attempt)
+    })
+
+    it('shows another order as usual', async () => {
+      const { result, attempt } = await look(() => json({ state: 'finished', order: { id: 43, key: 'k' } }))
+      expect(result).toMatchObject({ ok: true, value: { state: 'awaiting-transfer' } })
+      expect(attempt).toEqual(stored.attempt)
+    })
+  })
+
   it('leaves the attempt of another order alone', async () => {
     const stored: Session = { ...session, attempt: { id: 'x', revision: 'c0', gateway: 'card', ref: { id: 43, key: 'k' } } }
     const { result, attempt } = await read(status('on-hold', 'bacs'), stored)

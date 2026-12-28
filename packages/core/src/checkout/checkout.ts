@@ -364,7 +364,19 @@ export function createCheckout(
         return verifyAttempt(session.value.id, attempt, ref)
       }
       const polled = await poll(ref)
-      return polled.ok ? ok(polled.value.outcome) : polled
+      if (!polled.ok) return polled
+      const { outcome } = polled.value
+      // With a full browser storage, the open attempt does not know its order. If this is the order,
+      // its first provider can still take the money, so the customer must not send a transfer.
+      if (session.ok && session.value && attempt && !attempt.ref && !isChargeless(attempt.gateway) && outcome.state === 'awaiting-transfer') {
+        const found = await orders.attempt(attempt.id)
+        if (!found.ok) return ok({ state: 'unknown', orderId: ref.id })
+        if (found.value.ref?.id === ref.id && found.value.ref.key === ref.key) {
+          await sessions.attachRef(session.value.id, attempt.id, ref)
+          return verifyAttempt(session.value.id, attempt, ref)
+        }
+      }
+      return ok(outcome)
     }),
 
     recover: () => resume({}),

@@ -66,8 +66,16 @@ function end_intent(WC_Order $order, ?object $intent): void
             // Stripe refuses if the payment succeeded or if it was canceled before.
             $intent = stripe_intent($id);
         }
+        $helper = WC_Stripe_Order_Helper::get_instance();
+        if ($intent->status === 'canceled') {
+            // The order names only one payment, but another request can have started a second one.
+            $intent = find_listed_intent($order, $helper, $id);
+            if ($intent !== null && !is_settled($intent)) {
+                throw new RuntimeException('Stripe has another open payment for this order.');
+            }
+        }
         // The merchant can trash the order while Stripe answers.
-        $order = WC_Stripe_Order_Helper::get_instance()->get_uncached_order($order);
+        $order = $helper->get_uncached_order($order);
         if ($order === null || !$order->has_status(STRIPE_UNSETTLED) || $order->get_date_paid() !== null) {
             return;
         }
@@ -150,11 +158,17 @@ function find_intent(WC_Order $order, WC_Stripe_Order_Helper $helper): ?object
     if ($intent !== null && !is_dead($intent)) {
         return $intent;
     }
-    $open = array_values(array_filter(list_intents($order), static fn(object $other): bool => !is_dead($other)));
+    return find_listed_intent($order, $helper) ?? $intent;
+}
+
+/** Returns the payment that has the money, or else the only open one. The order then names it. */
+function find_listed_intent(WC_Order $order, WC_Stripe_Order_Helper $helper, ?string $ended = null): ?object
+{
+    $open = array_values(array_filter(list_intents($order), static fn(object $other): bool => !is_dead($other) && $other->id !== $ended));
     $settled = array_values(array_filter($open, is_settled(...)));
     $found = $settled[0] ?? $open[0] ?? null;
     if ($found === null) {
-        return $intent;
+        return null;
     }
     if ($settled === [] && count($open) > 1) {
         throw new RuntimeException('Stripe has more than one open payment for this order.');

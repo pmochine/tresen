@@ -12,6 +12,7 @@ The npm packages and the WordPress plugin always have the same version.
 - Fixed: the wallet stayed `ready` after the cart changed to a total that Stripe cannot charge, and a click did nothing. Now it reports `unavailable` until the cart fits again.
 - Fixed: if the browser storage was full, the confirmation page could show an earlier order of the same tab.
 - Fixed: a bank transfer order with a payment date that the shop put on hold asked the customer to pay again. Now its state is `on-hold`.
+- Fixed in the WordPress plugin: `cancel()` could open the cart although a second Stripe payment for the same order had succeeded.
 
 ## 0.1.0-alpha.1
 

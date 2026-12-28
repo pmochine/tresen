@@ -97,7 +97,7 @@ final class StripeTest extends TestCase
         self::assertSame(503, $this->call($route)->status);
         $this->stripe('canceled', 'POST payment_intents/pi_1/cancel');
         self::assertSame('cancelled', $this->call($route)->data['status']);
-        self::assertSame('POST payment_intents/pi_1/cancel', end(WC_Stripe_API::$requests));
+        self::assertSame(['POST payment_intents/pi_1/cancel', 'GET payment_intents?limit=100&created%5Bgte%5D=999400'], array_slice(WC_Stripe_API::$requests, -2));
         self::assertSame('trash', Fake::$orders[7]->get_status());
     }
 
@@ -269,6 +269,39 @@ final class StripeTest extends TestCase
         WC_Stripe_API::$answers['POST payment_intents/pi_2/cancel'] = (object) ['id' => 'pi_2', 'status' => 'canceled'];
         self::assertSame('cancelled', $this->call('cancel')->data['status']);
         self::assertSame('pi_2', WC_Stripe_Order_Helper::$intent);
+    }
+
+    /** The order names pi_1, whose dialog is open. A second request with the payment link of the order started more payments. */
+    #[DataProvider('secondPayments')]
+    public function test_looks_for_another_payment_before_it_cancels(string $action, string $order, array $others, bool $more, int $code, string $status): void
+    {
+        $this->listed(['pi_1' => 'requires_action', ...$others], $more);
+        $this->stripe('canceled', 'POST payment_intents/pi_1/cancel');
+        Fake::$orders[7]->update_status($order);
+        self::assertSame($code, $this->call($action)->status);
+        self::assertSame($status, Fake::$orders[7]->get_status());
+    }
+
+    public static function secondPayments(): iterable
+    {
+        yield 'paid' => ['cancel', 'pending', ['pi_2' => 'succeeded'], false, 200, 'processing'];
+        yield 'reserved' => ['cancel', 'pending', ['pi_2' => 'requires_capture'], false, 200, 'on-hold'];
+        yield 'paid, and the merchant cancelled the order' => ['confirm', 'cancelled', ['pi_2' => 'succeeded'], false, 200, 'processing'];
+        yield 'paid, and the order is in the trash' => ['confirm', 'trash', ['pi_2' => 'succeeded'], false, 503, 'trash'];
+        yield 'still open' => ['cancel', 'pending', ['pi_2' => 'requires_action'], false, 503, 'pending'];
+        yield 'two still open' => ['cancel', 'pending', ['pi_3' => 'processing', 'pi_2' => 'requires_action'], false, 503, 'pending'];
+        yield 'incomplete list' => ['cancel', 'pending', [], true, 503, 'pending'];
+        yield 'declined' => ['cancel', 'pending', ['pi_2' => 'requires_payment_method'], false, 200, 'cancelled'];
+    }
+
+    public function test_the_next_cancellation_ends_another_open_payment(): void
+    {
+        $this->listed(['pi_1' => 'requires_action', 'pi_2' => 'requires_action']);
+        $this->stripe('canceled', 'POST payment_intents/pi_1/cancel');
+        self::assertSame(503, $this->call('cancel')->status);
+        $this->listed(['pi_1' => 'canceled', 'pi_2' => 'requires_action']);
+        WC_Stripe_API::$answers['POST payment_intents/pi_2/cancel'] = (object) ['id' => 'pi_2', 'status' => 'canceled'];
+        self::assertSame('cancelled', $this->call('cancel')->data['status']);
     }
 
     public function test_does_not_trust_an_incomplete_list(): void

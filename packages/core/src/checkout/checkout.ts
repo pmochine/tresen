@@ -38,7 +38,7 @@ export interface CheckoutInput {
   customer: Customer
   payment: PaymentAdapter
   /** The cart that the customer saw when they confirmed the order. */
-  reviewed: Pick<Cart, 'revision' | 'total'>
+  reviewed: Pick<Cart, 'revision' | 'total' | 'rates'>
 }
 
 export type CheckoutState =
@@ -75,6 +75,10 @@ const ATTEMPT_ID = /^[A-Za-z0-9-]{32,64}$/
 const WAITS_MS = [0, 1_000, 2_000, 4_000]
 const wait = (milliseconds: number) => new Promise<void>((resolve) => { setTimeout(resolve, milliseconds) })
 
+/** The chosen rate of every parcel. Wallets change it on purpose, so it is not a part of the revision. */
+const chosenRates = (rates: Cart['rates']): string => JSON.stringify(
+  rates.filter((rate) => rate.selected).map((rate) => JSON.stringify([String(rate.packageId), rate.id])).sort())
+
 /** Finds a reason to ask the customer again before anything is sent. */
 function objection(cart: Cart, { payment, reviewed }: CheckoutInput): Result<null> {
   const extra = { cart, delivery: 'not-sent' } as const
@@ -90,6 +94,7 @@ function objection(cart: Cart, { payment, reviewed }: CheckoutInput): Result<nul
   if (cart.needsShipping && (cart.packages.length === 0 || !cart.packages.every((id) => selected.has(id)))) {
     return fail('validation', 'shipping-not-selected', extra)
   }
+  if (chosenRates(cart.rates) !== chosenRates(reviewed.rates)) return fail('conflict', 'cart-changed', extra)
   if (cart.needsPayment && !cart.gateways.includes(payment.gateway)) return fail('gateway', 'gateway-unavailable', extra)
   return ok(null)
 }
@@ -279,6 +284,14 @@ export function createCheckout(
     const reserved = await sessions.reserve(sessionId, attempt)
     if (!reserved.ok) return { ok: false, error: { ...reserved.error, delivery: 'not-sent' } }
 
+    // Another tab can change the cart until the attempt locks it, so look again after that.
+    const latest = await cart.load(requests)
+    const unchanged = latest.ok ? objection(latest.value, input) : latest
+    if (!unchanged.ok) {
+      await sessions.release(sessionId, attempt.id)
+      return { ok: false, error: { ...unchanged.error, delivery: 'not-sent' } }
+    }
+
     enter('submitting')
     const reply = await requests.write('/checkout', {
       ...customerBody(input.customer),
@@ -339,7 +352,7 @@ export function createCheckout(
       // The page can change these objects while the checkout runs.
       const input = {
         customer: copyCustomer(customer), payment,
-        reviewed: { revision: reviewed.revision, total: { ...reviewed.total } },
+        reviewed: { revision: reviewed.revision, total: { ...reviewed.total }, rates: reviewed.rates.map((rate) => ({ ...rate })) },
       }
       return exclusive(() => place(input))
     },

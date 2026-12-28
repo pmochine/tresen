@@ -118,9 +118,9 @@ other fields you have. The same destination goes to the billing and shipping
 addresses. An open payment attempt blocks this action, just like `cart.customer()`.
 Use the rates WooCommerce returns. Pass the full billing and shipping details
 to `checkout.submit()`. It sends them to WooCommerce and checks the reviewed
-revision and total again before sending the order.
+revision, total and chosen shipping rates again before sending the order.
 You can pass a reactive form directly. `submit()` copies the known address
-fields and the reviewed revision and total when called.
+fields and the reviewed revision, total and rates when called.
 
 ## Read the result
 

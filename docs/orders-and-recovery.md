@@ -69,7 +69,7 @@ Look at `error.code` and write your own message for the customer.
 
 | Code | What happened | What to do |
 |---|---|---|
-| `cart-changed`, `total-changed` | The cart is not the one that the customer saw. No order was sent. | Show the updated cart and ask again. |
+| `cart-changed`, `total-changed` | The cart, its shipping rate or its total is not the one that the customer saw. No order was sent. | Show the updated cart and ask again. |
 | `woocommerce_rest_checkout_total_mismatch` | The total rose after the last check, so WooCommerce refused the order. | Show the updated cart and ask again. |
 | `plugin-too-old`, `plugin-too-new` | The plugin and the packages do not fit together. No order was sent. | Check the installed versions. |
 | `payment-preparation-failed` | The payment method broke down before the order, or needed longer than 120 seconds. No order was sent, and a late answer sends none. A declined card has the code of Stripe instead. | Offer another try. |

@@ -12,6 +12,7 @@ const currency = { currency_code: 'EUR', currency_minor_unit: 2 }
 const address = { firstName: 'A', lastName: 'B', address1: 'Street 1', city: 'Town', postcode: '12345', country: 'DE' }
 const customer: Customer = { billing: { ...address, email: 'a@example.com' }, shipping: address }
 const ref = { id: 42, key: 'wc_order_x' }
+const rate = (id: string, selected = true) => ({ ...currency, rate_id: id, name: 'Parcel', selected, price: '500', taxes: '0' })
 const card: PaymentAdapter = { gateway: 'card', prepare: async () => ok({ data: [{ key: 'token', value: 'pm_1' }], extensions: { shop: { a: 1 } } }) }
 
 type Reply = Response | Promise<Response>
@@ -95,7 +96,7 @@ function setup(stored: Session | null = session, weakIds = false) {
     if (!cart.ok) throw new Error(cart.error.code)
     return cart.value
   }
-  const submit = async (payment = bankTransfer(), reviewed?: Pick<Cart, 'revision' | 'total'>) =>
+  const submit = async (payment = bankTransfer(), reviewed?: Pick<Cart, 'revision' | 'total' | 'rates'>) =>
     finished(client.checkout.submit({ customer, payment, reviewed: reviewed ?? await review() }))
   const attempt = async () => (await storage.read())?.attempt
   return { ...client, open, server, storage, states, review, submit, attempt }
@@ -232,6 +233,7 @@ describe('submit', () => {
     const result = checkout.submit(input)
     input.customer.billing.firstName = 'Changed'
     input.reviewed.total.amount = 1 as Cart['total']['amount']
+    Object.assign(input.reviewed.rates[0]!, { id: 'changed' })
     expect(await finished(result)).toMatchObject({ ok: true })
     expect(server.posts[0]).toMatchObject({
       billing_address: { first_name: 'A', company: 'Company', address_2: 'Suite', state: 'BE', phone: '' }, expected_total: '1500',
@@ -259,6 +261,58 @@ describe('submit', () => {
       expect(states.at(-1)).toBe('error')
     },
   )
+
+  const pickup = [{ package_id: 0, shipping_rates: [rate('flat', false), rate('pickup')] }]
+
+  it('asks again if another tab chose another rate with the same price', async () => {
+    const { submit, review, server, attempt } = setup()
+    const reviewed = await review()
+    server.cart = { shipping_rates: pickup }
+    const prepare = vi.fn(card.prepare)
+    const result = await submit({ ...card, prepare }, reviewed)
+    expect(result).toMatchObject({ ok: false, error: { kind: 'conflict', code: 'cart-changed', delivery: 'not-sent', cart: { revision: reviewed.revision, total: reviewed.total } } })
+    expect(prepare).not.toHaveBeenCalled()
+    expect(server.posts).toHaveLength(0)
+    expect(await attempt()).toBeUndefined()
+    // The customer confirms the new rate.
+    expect(await submit(bankTransfer(), result.ok ? undefined : result.error.cart)).toMatchObject({ ok: true })
+  })
+
+  it('compares the rate of every parcel but not their order', async () => {
+    const parcels = (...rates: [string | number, string][]) => ({ shipping_rates: rates.map(([id, chosen]) => ({ package_id: id, shipping_rates: ['a', 'b'].map((name) => rate(name, name === chosen)) })) })
+    const { submit, review, server } = setup()
+    server.cart = parcels([0, 'a'], [1, 'b'])
+    const reviewed = await review()
+    server.cart = parcels([0, 'b'], [1, 'a'])
+    expect(await submit(bankTransfer(), reviewed)).toMatchObject({ ok: false, error: { code: 'cart-changed' } })
+    server.cart = parcels(['1', 'b'], ['0', 'a'])
+    expect(await submit(bankTransfer(), reviewed)).toMatchObject({ ok: true })
+  })
+
+  it.each([
+    ['the rate', (s) => { s.cart = { shipping_rates: pickup } }, 'cart-changed'],
+    ['the total', (s) => { s.total = '1400' }, 'total-changed'],
+    ['the connection', (s) => { s.routes['GET /store/cart'] = lost }, 'network'],
+  ] satisfies [string, (server: ReturnType<typeof shop>['server']) => void, string][])(
+    'sends nothing if %s changed during the preparation of the payment', async (_name, change, code) => {
+      const { submit, review, server, attempt, cart } = setup()
+      const reviewed = await review()
+      const prepare = async () => { change(server); return ok({ data: [] }) }
+      expect(await submit({ ...card, prepare }, reviewed)).toMatchObject({ ok: false, error: { code, delivery: 'not-sent' } })
+      expect(server.posts).toHaveLength(0)
+      expect(await attempt()).toBeUndefined()
+      expect(await cart.add(7, 1)).toMatchObject({ ok: true })
+    },
+  )
+
+  it('reads the cart again only after the other tabs are locked out', async () => {
+    const { submit, review, open, server } = setup()
+    const reviewed = await review()
+    let other: Promise<Result<Cart>> | undefined
+    server.routes['GET /store/cart'] = () => { other ??= open().cart.shipping(0, 'pickup'); return json(server.body()) }
+    expect(await submit(bankTransfer(), reviewed)).toMatchObject({ ok: true })
+    expect(await other).toMatchObject({ ok: false, error: { code: 'attempt-open', delivery: 'not-sent' } })
+  })
 
   it.each([
     ['11.3.0', 'woocommerce-too-old'], ['10.9.9', 'woocommerce-too-old'], ['11.3', 'woocommerce-too-old'],

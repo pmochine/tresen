@@ -110,7 +110,7 @@ Before you go live, enable the wallets in Stripe, use trusted HTTPS and register
 - WooCommerce decides whether it needs a city and a postcode.
 - Some wallets send a state that WooCommerce does not know. During a shipping quote, Tresen asks again without the state, and then with the country only. If the request without the state succeeds, the shipping address of the order has no state.
 - Before the payment, Tresen saves both addresses. If WooCommerce rejects them and there is a billing state, Tresen tries once without it.
-- If the cart or the total changed, `submit()` asks for a new approval.
+- If the cart, the total or the shipping rate changed, `submit()` asks for a new approval.
 
 ## PayPal
 

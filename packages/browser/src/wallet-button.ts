@@ -107,7 +107,7 @@ export function createWalletButton({ stripe, cart, approve, report, locale, elem
     // Other buttons of Stripe need their own payment method in WooCommerce.
     paymentMethods: { ...element.paymentMethods, link: 'never', paypal: 'never', klarna: 'never', amazonPay: 'never' },
   })
-  const snapshot = ({ revision, total }: Cart) => ({ revision, total: { ...total } })
+  const snapshot = ({ revision, total, rates }: Cart): CheckoutInput['reviewed'] => ({ revision, total: { ...total }, rates: rates.filter((rate) => rate.selected) })
   let displayed = snapshot(initial)
   let reviewed: CheckoutInput['reviewed'] | null = null
   let updating: Promise<boolean> | null = null
@@ -247,13 +247,13 @@ export function createWalletButton({ stripe, cart, approve, report, locale, elem
       sheet = { cart: current }
       try {
         event.resolve({ shippingRates: rates })
-        reviewed = displayed
+        reviewed = snapshot(current)
       } catch {
         closeSheet()
         event.reject()
       }
     } else {
-      reviewed = displayed
+      reviewed = snapshot(current)
       event.resolve()
     }
   })

@@ -14,6 +14,7 @@ const cartOf = (amount: number, revision = 'r1'): Cart => ({
     { packageId: 0, id: 'parcel', name: 'Parcel', selected: true, cost: { net: money(500), tax: money(95) } },
   ],
 })
+const chosenRate = (id: string) => [expect.objectContaining({ packageId: 0, id, selected: true })]
 const paid: Result<Outcome> = { ok: true, value: { state: 'paid', orderId: 7, total: money(1785), extra: {} } }
 
 function setup(
@@ -51,10 +52,20 @@ describe('wallet button', () => {
     expect((await confirm()).paymentFailed).not.toHaveBeenCalled()
     const approval = approve.mock.calls[0]![0]
     expect(approval.customer).toBeNull()
-    expect(approval.reviewed).toEqual({ revision: 'r1', total: money(1785) })
+    expect(approval.reviewed).toEqual({ revision: 'r1', total: money(1785), rates: chosenRate('parcel') })
     expect(await approval.payment.prepare({} as Customer, {} as Cart)).toMatchObject({ ok: true, value: { data: expect.arrayContaining([
       { key: 'wc-stripe-payment-method', value: 'pm_1' }, { key: 'express_payment_type', value: 'google_pay' },
     ]) } })
+  })
+
+  it('reviews the shipping rate that the page shows at the click', async () => {
+    const { page, approve, click, confirm } = setup()
+    const cart = cartOf(1785)
+    page.cart = { ...cart, rates: cart.rates.map((rate) => ({ ...rate, selected: !rate.selected })) }
+    await click()
+    page.cart = cart
+    await confirm()
+    expect(approve.mock.calls[0]?.[0].reviewed.rates).toEqual(chosenRate('other'))
   })
 
   it('does not open while the customer cannot order', async () => {
@@ -324,7 +335,7 @@ describe('express wallet', () => {
     }
     expect((await confirm()).paymentFailed).not.toHaveBeenCalled()
     expect(approve).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      reviewed: { revision: 'r1', total: money(amount) },
+      reviewed: { revision: 'r1', total: money(amount), rates: chosenRate(name === 'shippingaddresschange' ? 'parcel' : 'other') },
       customer: {
         billing: { firstName: 'A B', lastName: 'C', email: 'test@example.com',
           address1: 'Billing line', address2: 'Suite', city: 'Town', state: 'BE', postcode: '12345', country: 'DE' },
@@ -435,7 +446,7 @@ describe('express wallet', () => {
     wallet?.update()
     expect(elements.update).not.toHaveBeenCalled()
     expect((await confirm()).paymentFailed).toHaveBeenCalledWith({ reason: 'fail' })
-    expect(approve.mock.calls[0]?.[0].reviewed).toEqual({ revision: 'r1', total: money(1785) })
+    expect(approve.mock.calls[0]?.[0].reviewed).toEqual({ revision: 'r1', total: money(1785), rates: chosenRate('parcel') })
   })
 
   it.each(['line1', 'country'])('rejects missing %s in either address', async (field) => {
@@ -480,7 +491,7 @@ describe('express wallet', () => {
     expect(retried?.billing).not.toHaveProperty('state')
     expect(retried?.shipping.state).toBe('known')
     expect(approve).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      customer: retried, reviewed: { revision: 'r1', total: money(1785) },
+      customer: retried, reviewed: { revision: 'r1', total: money(1785), rates: chosenRate('parcel') },
     }))
   })
 

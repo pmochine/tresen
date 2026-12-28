@@ -17,6 +17,7 @@ const INTENT_MARK = 'tresen_order';
 const CLOCK_TOLERANCE = 600;
 /** A busy shop can have more payments than this. Then nobody can say that a payment is missing. */
 const INTENT_PAGES = 10;
+const INTENT_STATES = ['requires_payment_method', 'requires_confirmation', 'requires_action', 'processing', 'requires_capture', 'canceled', 'succeeded'];
 const STRIPE_UNSETTLED = ['pending', 'failed', 'cancelled', 'trash'];
 
 /**
@@ -265,13 +266,19 @@ function is_clear_answer(mixed $response): bool
     if (!is_object($body)) {
         return false;
     }
-    return ($status >= 400 && $status < 500)
-        || ($status >= 200 && $status < 300 && is_string($body->status ?? null) && is_string($body->id ?? null) && str_starts_with($body->id, 'pi_'));
+    // Other refusals, for example 408, 409 and 429, can mean that an earlier request still runs.
+    return in_array($status, [400, 401, 402, 403, 404], true)
+        || ($status >= 200 && $status < 300 && is_intent_id($body->id ?? null) && in_array($body->status ?? null, INTENT_STATES, true));
+}
+
+function is_intent_id(mixed $id): bool
+{
+    return is_string($id) && preg_match('/^pi_[A-Za-z0-9_]+$/D', $id) === 1;
 }
 
 function stripe_intent(string $id): object
 {
-    if (preg_match('/^pi_[A-Za-z0-9_]+$/D', $id) !== 1) {
+    if (!is_intent_id($id)) {
         throw new RuntimeException('The order names no valid payment.');
     }
     $intent = WC_Stripe_API::request([], "payment_intents/{$id}", 'GET');

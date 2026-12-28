@@ -365,8 +365,15 @@ final class StripeTest extends TestCase
         yield 'no payment in it' => [['status' => 200, 'body' => '{}'], 'POST', $url, 503];
         yield 'no status' => [['status' => 200, 'body' => '{"id":"pi_1"}'], 'POST', $url, 503];
         yield 'another object' => [['status' => 200, 'body' => '{"id":"cus_1","status":"active"}'], 'POST', $url, 503];
+        yield 'an ID without a payment' => [['status' => 200, 'body' => '{"id":"pi_","status":"succeeded"}'], 'POST', $url, 503];
+        yield 'an empty status' => [['status' => 200, 'body' => '{"id":"pi_1","status":""}'], 'POST', $url, 503];
+        yield 'an unknown status' => [['status' => 200, 'body' => '{"id":"pi_1","status":"ok"}'], 'POST', $url, 503];
         yield 'a payment' => [['status' => 200, 'body' => '{"id":"pi_1","status":"requires_action"}'], 'POST', $url, 200];
-        yield 'refused' => [['status' => 409, 'body' => '{"error":{"code":"lock_timeout"}}'], 'POST', $url, 200];
+        yield 'timeout of a proxy' => [['status' => 408, 'body' => '{}'], 'POST', $url, 503];
+        yield 'an earlier request still runs' => [['status' => 409, 'body' => '{"error":{"code":"idempotency_key_in_use"}}'], 'POST', $url, 503];
+        yield 'too many requests' => [['status' => 429, 'body' => '{"error":{"code":"lock_timeout"}}'], 'POST', $url, 503];
+        yield 'an unusual refusal' => [['status' => 499, 'body' => '{}'], 'POST', $url, 503];
+        yield 'refused' => [['status' => 400, 'body' => '{"error":{"code":"parameter_missing"}}'], 'POST', $url, 200];
         yield 'declined' => [['status' => 402, 'body' => '{}'], 'POST', $url, 200];
         yield 'only a question' => [new WP_Error('http_request_failed'), 'GET', $url, 200];
         yield 'another service' => [new WP_Error('http_request_failed'), 'POST', 'https://example.com/', 200];
@@ -395,7 +402,7 @@ final class StripeTest extends TestCase
 
     public static function laterAnswers(): iterable
     {
-        $refused = ['status' => 409, 'body' => '{"error":{"code":"idempotency_key_in_use"}}'];
+        $refused = ['status' => 400, 'body' => '{"error":{"code":"parameter_missing"}}'];
         yield 'timeout, then a refusal' => [new WP_Error('http_request_failed'), $refused];
         yield 'timeout, then a payment' => [new WP_Error('http_request_failed'), ['status' => 200, 'body' => '{"id":"pi_1","status":"requires_payment_method"}']];
         yield 'nothing, then a refusal' => [null, $refused];

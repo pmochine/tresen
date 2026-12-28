@@ -79,11 +79,24 @@ function tresen_fake_stripe(string $method, string $path, array $body): array
         update_option('tresen_fixture_intents', $intents, false);
         return $error ? [402, ['error' => $error]] : [200, $intent];
     }
+    if ($method === 'POST' && $path === 'refunds') {
+        // The payment itself stays "succeeded". Only its charge names the refund.
+        $id = substr($body['charge'], 3);
+        $refunded = $intents[$id]['refunded'] ?? 0;
+        $amount = (int) ($body['amount'] ?? $intents[$id]['amount'] - $refunded);
+        if ($amount > $intents[$id]['amount'] - $refunded) {
+            return [400, ['error' => ['type' => 'invalid_request_error', 'code' => 'charge_already_refunded', 'message' => 'Not possible']]];
+        }
+        $intents[$id] = [...$intents[$id], 'refunded' => $refunded + $amount, 'refunds' => ($intents[$id]['refunds'] ?? 0) + 1];
+        update_option('tresen_fixture_intents', $intents, false);
+        return [200, ['id' => 're_' . wp_generate_password(16, false), 'object' => 'refund', 'status' => 'succeeded', 'amount' => $amount, 'currency' => $intents[$id]['currency'], 'charge' => $body['charge']]];
+    }
     if ($parts[0] === 'charges') {
         $intent = $intents[substr($id, 3)];
+        $refunded = $intent['refunded'] ?? 0;
         return [200, [
-            'id' => $id, 'object' => 'charge', 'status' => 'succeeded', 'captured' => $intent['status'] === 'succeeded', 'paid' => true, 'refunded' => false, 'disputed' => false,
-            'amount' => $intent['amount'], 'amount_captured' => $intent['amount'], 'amount_refunded' => 0, 'currency' => $intent['currency'],
+            'id' => $id, 'object' => 'charge', 'status' => 'succeeded', 'captured' => $intent['status'] === 'succeeded', 'paid' => true, 'refunded' => $refunded === $intent['amount'], 'disputed' => false,
+            'amount' => $intent['amount'], 'amount_captured' => $intent['amount'], 'amount_refunded' => $refunded, 'currency' => $intent['currency'],
             'payment_intent' => $intent['id'], 'payment_method' => $intent['payment_method'], 'balance_transaction' => null, 'metadata' => $intent['metadata'],
             'outcome' => ['type' => 'authorized', 'risk_level' => 'normal'],
             'payment_method_details' => ['type' => 'card', 'card' => tresen_fake_card()],

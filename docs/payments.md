@@ -155,7 +155,7 @@ For PayPal, the same rule applies to the money that the plugin captures after th
 - Stripe documents no upper limit for how late a payment can appear in its list. In our tests it took less than a second.
 - The clock of your WordPress server must be right. The plugin looks only at Stripe payments that started after the order, with a tolerance of ten minutes. If the clock runs more than ten minutes ahead, the plugin can miss a payment, and the customer could pay again.
 - If a saved payment belongs to another Stripe account, the cart stays locked until the merchant looks at the order.
-- Keep the Stripe webhooks working. The gateway needs them to refund a payment that arrives after a cancellation.
+- Keep the Stripe webhooks working. The gateway needs them to refund a payment that arrives after a cancellation. After this refund, change the status of the order to "Refunded". Until then, the cart of this customer stays locked.
 
 ---
 

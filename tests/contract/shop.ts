@@ -50,6 +50,7 @@ interface FixtureState {
   items: string[]
   stock: number | null
   payments: number
+  refunds: number
   intentStatus: string | null
 }
 

@@ -223,6 +223,36 @@ describe(`Stripe card (${mode})`, () => {
     expect(value(await checkout.recover())?.state).toBe('paid')
   })
 
+  it.runIf(mode === 'fake')('refunds the late money of a cancelled order once and never reports it as paid', async () => {
+    const { checkout, order, storage, open, cart } = await interrupted()
+    const { intent } = await fixtureState({ intentOf: order })
+    // The customer passes 3D Secure after the merchant cancelled the order. Stripe reports it twice.
+    await control({ status: { id: order, value: 'cancelled' }, authenticated: intent })
+    for (let delivery = 0; delivery < 2; delivery++) {
+      const state = await fixtureState({ succeeded: intent, statusOf: order, intentStatusOf: intent })
+      expect(state).toMatchObject({ orderStatus: 'cancelled', paid: false, refunds: 1 })
+      expect(value(await open().checkout.recover())?.state).not.toBe('paid')
+    }
+    expect(await fixtureState({ statusOf: order, intentStatusOf: intent })).toMatchObject({ orderStatus: 'cancelled', paid: false, refunds: 1 })
+
+    // The merchant records the refund, and the customer can order again.
+    await control({ status: { id: order, value: 'refunded' } })
+    expect(value(await checkout.recover())?.state).toBe('refunded')
+    expect((await storage.read())?.attempt).toBeUndefined()
+    expect(await cart.add(fixture.tea, 1)).toMatchObject({ ok: true })
+  })
+
+  it.runIf(mode === 'fake')('refunds nothing if the shop recorded the late money before the webhooks', async () => {
+    const { checkout, order, attempt } = await interrupted()
+    const { intent } = await fixtureState({ intentOf: order })
+    await control({ status: { id: order, value: 'cancelled' }, authenticated: intent })
+    expect(value(await checkout.recover())?.state).toBe('paid')
+    for (let delivery = 0; delivery < 2; delivery++) {
+      expect(await fixtureState({ succeeded: intent, statusOf: order, intentStatusOf: intent })).toMatchObject({ orderStatus: 'processing', paid: true, refunds: 0 })
+    }
+    expect(value(await visitor().checkout.verify(attempt.ref!)).state).toBe('paid')
+  })
+
   const lower = { amount: 100 }
   const higher = { amount: 999_999 }
   const foreign = { currency: 'usd' }

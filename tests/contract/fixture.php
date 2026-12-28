@@ -63,6 +63,14 @@ add_action('rest_api_init', static function (): void {
                     'review.closed' => $handler->process_review_closed($event(['charge' => $charge, 'reason' => 'approved', 'closed_reason' => 'approved'])),
                 };
             }
+            if (isset($body['succeeded'])) {
+                // Stripe reports a payment. The gateway does this work two minutes later.
+                [, $object] = tresen_fake_stripe('GET', "payment_intents/{$body['succeeded']}", []);
+                (new WC_Stripe_Webhook_Handler())->process_webhook(wp_json_encode(['id' => 'evt_fake', 'type' => 'payment_intent.succeeded', 'data' => ['object' => $object]]));
+                foreach (as_get_scheduled_actions(['hook' => 'wc_stripe_deferred_webhook', 'status' => 'pending', 'per_page' => -1], 'ids') as $action) {
+                    ActionScheduler::runner()->process_action($action);
+                }
+            }
             if (isset($body['lock'])) {
                 // Another request, for example a webhook, holds the payment lock of the gateway.
                 $order = wc_get_order($body['lock']);
@@ -112,6 +120,8 @@ add_action('rest_api_init', static function (): void {
                 'items' => isset($body['statusOf']) ? array_map(static fn(WC_Order_Item $item): string => $item->get_name(), array_values(wc_get_order($body['statusOf'])->get_items())) : [],
                 'stock' => isset($body['stockOf']) ? (int) wc_get_product($body['stockOf'])->get_stock_quantity() : null,
                 'payments' => count(get_option('tresen_fixture_intents', [])),
+                'refunds' => isset($body['intentStatusOf'])
+                    ? (get_option('tresen_fixture_intents', [])[$body['intentStatusOf']]['refunds'] ?? 0) : 0,
                 'intentStatus' => isset($body['intentStatusOf'])
                     ? (get_option('tresen_fixture_intents', [])[$body['intentStatusOf']]['status'] ?? null) : null,
             ];

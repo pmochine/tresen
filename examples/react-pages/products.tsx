@@ -2,7 +2,7 @@
 
 import { decodeHtmlEntities } from '@tresen/core'
 import { useTresenCart, useTresenCheckout } from '@tresen/react'
-import { explain, formatGross, formatMinor } from 'tresen-example-shared/format'
+import { explain, formatGross, formatMinor, issuesOf } from 'tresen-example-shared/format'
 import { useSite } from './site.tsx'
 
 export interface Product {
@@ -34,6 +34,7 @@ export function Products({ products }: { products: Product[] }) {
 
       <h2>Cart</h2>
       {error && <p className="error" role="alert">{explain(error)} {!cart && <button onClick={refresh}>Try again</button>}</p>}
+      {issuesOf(cart) && <p className="error" role="alert">{issuesOf(cart)}</p>}
       {/* Without an answer of the shop, nobody knows if the cart is empty. */}
       {!cart?.items.length ? !open && !(error && !cart) && <p>The cart is empty.</p> : (
         <>

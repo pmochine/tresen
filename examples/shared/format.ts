@@ -1,4 +1,4 @@
-import { decodeHtmlEntities, type Amount, type Money, type Outcome, type TresenError } from '@tresen/core'
+import { decodeHtmlEntities, type Amount, type Cart, type Money, type Outcome, type TresenError } from '@tresen/core'
 
 /** Gives the exact decimal text to the formatter, so no floating point number is involved. */
 export const formatMinor = (amount: number, currency: string, minorUnit: number): string =>
@@ -15,6 +15,7 @@ const CART_GONE = 'Your old cart expired or belongs to another order now. Please
 const TEXTS: Record<string, string> = {
   network: NO_ANSWER,
   timeout: NO_ANSWER,
+  'cart-has-issues': 'Your order was not sent, because the shop found a problem in the cart.',
   'cart-empty': 'Your cart was empty, so nothing was ordered.',
   'cart-token-expired': CART_GONE,
   'session-replaced': CART_GONE,
@@ -44,6 +45,10 @@ export function explain(error: TresenError): string {
   if (error.fields && FIELD_ERRORS.has(error.code)) return decodeHtmlEntities([...new Set(Object.values(error.fields))].join(' '))
   return error.serverMessage === undefined ? 'Something went wrong. Look at your cart, and then try again.' : decodeHtmlEntities(error.serverMessage)
 }
+
+/** The problems that block the checkout, for example a sold out item. The texts of the shop name the item. */
+export const issuesOf = (cart: Cart | null): string =>
+  cart?.issues.map(({ serverMessage }) => decodeHtmlEntities(serverMessage)).join(' ') ?? ''
 
 export const TITLES: Record<Outcome['state'], string> = {
   paid: 'Thank you, your payment arrived.',

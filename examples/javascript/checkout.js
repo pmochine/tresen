@@ -1,7 +1,7 @@
 import { createCard } from '@tresen/browser'
 import { decodeHtmlEntities } from '@tresen/core'
 import { bankTransfer } from '@tresen/core/bacs'
-import { explain, formatGross, formatMoney } from 'tresen-example-shared/format'
+import { explain, formatGross, formatMoney, issuesOf } from 'tresen-example-shared/format'
 import { $, create, go, onOpen, say } from './page.js'
 import { shop } from './shop.js'
 
@@ -70,6 +70,7 @@ function draw() {
   const fresh = problem !== $('problem').textContent
   say('progress', progress)
   say('problem', problem)
+  say('issues', issuesOf(cart))
   // The button is at the end of a long page, so the message can be outside the screen.
   if (problem && fresh) $('problem').scrollIntoView({ block: 'center' })
   $('unfinished').hidden = !unfinished

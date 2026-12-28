@@ -5,7 +5,7 @@ import { bankTransfer } from '@tresen/core/bacs'
 import { payPal } from '@tresen/core/paypal'
 import { useTresenCard, useTresenCart, useTresenCheckout, type WalletApproval } from '@tresen/react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { explain, formatGross, formatMoney } from 'tresen-example-shared/format'
+import { explain, formatGross, formatMoney, issuesOf } from 'tresen-example-shared/format'
 import { CardField, WalletButtons } from './payment-fields.tsx'
 import { useSite, type AddressForm } from './site.tsx'
 
@@ -113,6 +113,7 @@ export function Checkout() {
     <>
       <h1>Checkout</h1>
       {problem && <p ref={alert} className="error" role="alert" data-test="problem">{problem}</p>}
+      {issuesOf(cart) && <p className="error" role="alert" data-test="issues">{issuesOf(cart)} <Link href="/">Change the cart</Link></p>}
       {progress && <p className="notice" role="status" data-test="progress">{progress}</p>}
 
       {unfinished && (

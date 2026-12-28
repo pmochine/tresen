@@ -9,10 +9,15 @@ export async function control(body: object = {}): Promise<{ orders: number[] }> 
   return await response.json() as { orders: number[] }
 }
 
+export async function productId(name: string): Promise<number | undefined> {
+  const products = await (await fetch(`${SHOP}/wp-json/wc/store/v1/products`)).json() as { id: number; name: string }[]
+  return products.find((product) => product.name === name)?.id
+}
+
 /** Puts one item into the cart and goes to the payment step. */
-export async function toPayment(page: Page): Promise<void> {
+export async function toPayment(page: Page, item = 'Tea'): Promise<void> {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Add Tea' }).click()
+  await page.getByRole('button', { name: `Add ${item}` }).click()
   await expect(page.getByTestId('quantity')).toHaveText('1')
   await page.getByRole('link', { name: 'Go to the checkout' }).click()
   await page.getByRole('button', { name: 'Continue' }).click()

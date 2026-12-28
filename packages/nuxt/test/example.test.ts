@@ -6,7 +6,7 @@ import * as Vue from 'vue'
 import { compileTemplate, parse } from 'vue/compiler-sfc'
 import { renderToString } from 'vue/server-renderer'
 import { decodeHtmlEntities } from '@tresen/core'
-import { explain } from '../../../examples/shared/format.ts'
+import { explain, issuesOf } from '../../../examples/shared/format.ts'
 
 it('shows server messages as decoded text and explains a damaged session', () => {
   expect(explain({ kind: 'validation', code: 'coupon', serverMessage: 'Coupon &quot;?&quot;' })).toBe('Coupon "?"')
@@ -56,9 +56,9 @@ it('shows only the express wallet before address entry and only the regular wall
     components: { WalletButtons, NuxtLink: () => Vue.h('a'), CardField: () => Vue.h('div') },
     setup: () => ({
       stripeKey, addressSaved, form: {}, progress: '', problem: '', unfinished: false, pending: false, saving: false, payWithWallet: () => {}, cartError: null,
-      method: 'bacs', formatMoney: () => '', formatGross: () => '', decodeHtmlEntities,
+      method: 'bacs', formatMoney: () => '', formatGross: () => '', decodeHtmlEntities, issuesOf,
       cart: {
-        items: [{ key: 'tea', name: 'Tea &amp; cup', quantity: 2 }], needsShipping: true, rates: [], gateways: [],
+        issues: [], items: [{ key: 'tea', name: 'Tea &amp; cup', quantity: 2 }], needsShipping: true, rates: [], gateways: [],
         discount: { net: { amount: 0 } }, fees: { net: { amount: 0 } }, shipping: null,
       },
     }),

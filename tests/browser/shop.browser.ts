@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { control, hold, pay, result, session, SHOP, toPayment } from './shop.ts'
+import { control, hold, pay, productId, result, session, toPayment } from './shop.ts'
 
 test('orders with a bank transfer and still knows the order after a reload', async ({ page }) => {
   const problems: string[] = []
@@ -103,12 +103,12 @@ test('locks the cart in every tab after a lost reply and finds the order without
 test('asks again if the total rose', async ({ page }) => {
   await toPayment(page)
   await page.getByLabel('Bank transfer').check()
-  const tea = (await (await fetch(`${SHOP}/wp-json/wc/store/v1/products?search=Tea`)).json() as { id: number; name: string }[]).find(({ name }) => name === 'Tea')
-  const before = (await control({ price: { id: tea?.id, value: '14.90' } })).orders.length
+  const tea = await productId('Tea')
+  const before = (await control({ price: { id: tea, value: '14.90' } })).orders.length
   await pay(page)
   await expect(page.getByTestId('problem')).toContainText('The total changed')
   await expect(page.getByTestId('problem')).toBeInViewport()
-  expect((await control({ price: { id: tea?.id, value: '11.90' } })).orders).toHaveLength(before)
+  expect((await control({ price: { id: tea, value: '11.90' } })).orders).toHaveLength(before)
 })
 
 test('takes the order from the return link and removes the key from the address', async ({ page }) => {
@@ -224,4 +224,17 @@ test('does not call the cart empty if the shop does not answer', async ({ page }
   await page.unrouteAll()
   await page.getByRole('button', { name: 'Try again' }).click()
   await expect(page.getByRole('button', { name: 'Continue' })).toBeVisible()
+})
+
+test('names the item that sold out', async ({ page }) => {
+  const last = await productId('Last piece')
+  await toPayment(page, 'Last piece')
+  await page.getByLabel('Bank transfer').check()
+  const before = (await control({ stock: { id: last, value: 0 } })).orders.length
+  await pay(page)
+  await expect(page.getByTestId('problem')).toContainText('was not sent')
+  await expect(page.getByTestId('issues')).toContainText('Last piece')
+  await page.reload()
+  await expect(page.getByTestId('issues')).toContainText('Last piece')
+  expect((await control({ stock: { id: last, value: 1 } })).orders).toHaveLength(before)
 })

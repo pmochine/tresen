@@ -1,7 +1,7 @@
 export default defineNuxtConfig({
   modules: ['@tresen/nuxt'],
   css: ['tresen-example-shared/shop.css'],
-  imports: { imports: ['explain', 'formatGross', 'formatMinor', 'formatMoney', 'TITLES'].map((name) => ({ name, from: 'tresen-example-shared/format' })) },
+  imports: { imports: ['explain', 'formatGross', 'formatMinor', 'formatMoney', 'issuesOf', 'TITLES'].map((name) => ({ name, from: 'tresen-example-shared/format' })) },
   build: { transpile: ['tresen-example-shared'] },
   compatibilityDate: '2026-12-01',
   telemetry: false,

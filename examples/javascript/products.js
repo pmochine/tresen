@@ -1,5 +1,5 @@
 import { decodeHtmlEntities } from '@tresen/core'
-import { explain, formatGross, formatMinor } from 'tresen-example-shared/format'
+import { explain, formatGross, formatMinor, issuesOf } from 'tresen-example-shared/format'
 import { $, create, onOpen, say } from './page.js'
 import { BACKEND, shop } from './shop.js'
 
@@ -47,6 +47,7 @@ function draw({ cart: { cart, error, pending }, checkout: { open } }) {
   $('empty').hidden = items.length > 0 || open || unknown
   $('to-checkout').hidden = items.length === 0
   $('count').textContent = open ? 'open payment' : String(items.reduce((sum, { quantity }) => sum + quantity, 0))
+  say('cart-issues', issuesOf(cart))
   say('cart-error', error ? explain(error) : '')
 }
 

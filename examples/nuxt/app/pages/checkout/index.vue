@@ -89,6 +89,7 @@ onMounted(async () => {
 <template>
   <h1>Checkout</h1>
   <p v-if="problem" ref="alert" class="error" role="alert" data-test="problem">{{ problem }}</p>
+  <p v-if="issuesOf(cart)" class="error" role="alert" data-test="issues">{{ issuesOf(cart) }} <NuxtLink to="/">Change the cart</NuxtLink></p>
   <p v-if="progress" class="notice" role="status" data-test="progress">{{ progress }}</p>
 
   <section v-if="unfinished" class="notice" data-test="unfinished">

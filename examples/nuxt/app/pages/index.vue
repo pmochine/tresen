@@ -23,6 +23,7 @@ const priceOf = ({ prices }: Product) => formatMinor(Number(prices.price), price
 
   <h2>Cart</h2>
   <p v-if="error" class="error" role="alert">{{ explain(error) }} <button v-if="!cart" @click="refresh">Try again</button></p>
+  <p v-if="issuesOf(cart)" class="error" role="alert">{{ issuesOf(cart) }}</p>
   <!-- Without an answer of the shop, nobody knows if the cart is empty. -->
   <p v-if="!cart?.items.length && !open && !(error && !cart)">The cart is empty.</p>
   <template v-if="cart?.items.length">

@@ -135,6 +135,26 @@ describe(`Stripe card (${mode})`, () => {
     expect(value(await submit()).state).toBe('paid')
   })
 
+  it.runIf(mode === 'fake')('starts no payment if the shop cannot save the order, and then orders only what is left', async () => {
+    const before = await fixtureState()
+    const { submit, cart, storage, customer, checkout } = await filled(fixture.voucher, 1, card('pm_card_visa').payment)
+    const both = value(await cart.add(fixture.tea, 1))
+    await control({ fault: 'save-fails' })
+    expect(await submit(both)).toMatchObject({ ok: false, error: { code: 'woocommerce_rest_checkout_order_not_saved', delivery: 'rejected' } })
+    const after = await fixtureState({ fault: '' })
+    expect(after.payments).toBe(before.payments)
+    expect((await storage.read())?.attempt).toBeUndefined()
+
+    const { key } = both.items.find((item) => item.name === 'Voucher')!
+    const rest = value(await cart.remove({ key, previous: 1 }))
+    const placed = value(await checkout.submit({ customer, reviewed: rest, payment: card('pm_card_visa').payment }))
+    expect(placed).toMatchObject({ state: 'paid', total: rest.total })
+    const end = await fixtureState({ statusOf: (placed as { orderId: number }).orderId })
+    expect(end.items).toEqual(['Tea'])
+    expect(end.payments).toBe(before.payments + 1)
+    expect(end.orders).toHaveLength(before.orders.length + 1)
+  })
+
   it('does not cancel while the checkout request runs, but after its death', async () => {
     const { checkout, attempt } = await interrupted()
     await control({ running: attempt.id, dead: false })

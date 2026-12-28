@@ -98,6 +98,8 @@ add_action('rest_api_init', static function (): void {
                 // Only the merchant can see a private note.
                 'notes' => isset($body['statusOf']) ? array_column(wc_get_order_notes(['order_id' => $body['statusOf'], 'type' => 'internal']), 'content') : [],
                 'shipsTo' => isset($body['statusOf']) ? wc_get_order($body['statusOf'])->get_shipping_postcode() . ' ' . wc_get_order($body['statusOf'])->get_shipping_city() : null,
+                'items' => isset($body['statusOf']) ? array_map(static fn(WC_Order_Item $item): string => $item->get_name(), array_values(wc_get_order($body['statusOf'])->get_items())) : [],
+                'payments' => count(get_option('tresen_fixture_intents', [])),
                 'intentStatus' => isset($body['intentStatusOf'])
                     ? (get_option('tresen_fixture_intents', [])[$body['intentStatusOf']]['status'] ?? null) : null,
             ];
@@ -108,6 +110,13 @@ add_action('rest_api_init', static function (): void {
 // Stops a checkout after WooCommerce saved the order and before the payment starts.
 add_action('woocommerce_store_api_checkout_order_processed', static function (): void {
     if (get_option('tresen_fixture_fault') === 'before-payment') {
+        throw new Exception('Fixture fault');
+    }
+});
+
+// The database refuses the order when WooCommerce saves it for the payment.
+add_action('woocommerce_before_order_object_save', static function (WC_Order $order): void {
+    if (get_option('tresen_fixture_fault') === 'save-fails' && $order->has_status('pending')) {
         throw new Exception('Fixture fault');
     }
 });

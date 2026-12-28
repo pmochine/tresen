@@ -47,6 +47,8 @@ interface FixtureState {
   paid: boolean
   notes: string[]
   shipsTo: string | null
+  items: string[]
+  payments: number
   intentStatus: string | null
 }
 

@@ -91,6 +91,16 @@ describe('shop', () => {
     expect(shop.get().cart.pending).toBe(false)
   })
 
+  it('reads the cart again if nobody knows whether a change arrived', async () => {
+    const { shop, api } = setup()
+    api.add.mockResolvedValueOnce(bad('network', { kind: 'transport', delivery: 'unknown' }))
+    await shop.cart.add(1, 1)
+    expect(shop.get().cart).toMatchObject({ cart: { revision: 'server' }, error: { code: 'network' }, pending: false })
+    api.add.mockResolvedValueOnce(bad('invalid-product', { delivery: 'not-sent' }))
+    await shop.cart.add(1, 1)
+    expect(api.get).toHaveBeenCalledOnce()
+  })
+
   it('keeps the result of the first click when a second one is refused', async () => {
     const { shop, checkout } = setup()
     await shop.checkout.submit(order())

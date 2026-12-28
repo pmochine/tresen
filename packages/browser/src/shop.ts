@@ -70,6 +70,11 @@ export function createStore(browser: Browser | null) {
       const result = await task(api)
       const latest = result.ok ? result.value : result.error.cart
       change('cart', { error: result.ok ? null : result.error, ...(latest && { cart: latest }) })
+      if (!result.ok && result.error.delivery === 'unknown') {
+        // The server may have applied the change. This read waits for a late reply, so the page shows the truth.
+        const reread = await api.get()
+        if (reread.ok) change('cart', { cart: reread.value })
+      }
       return result
     } finally {
       writes -= 1

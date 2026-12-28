@@ -171,13 +171,27 @@ final class AttemptsTest extends TestCase
         }
     }
 
-    public function test_deletes_only_old_attempts(): void
+    public function test_never_forgets_an_order(): void
     {
-        foreach ([[31, 7, false], [2, 7, true], [2, 0, false], [0, 0, true]] as [$days, $order, $kept]) {
+        Fake::$orders[7] = new WC_Order();
+        $this->before($this->checkout());
+        $this->age(400 * 86400, 7);
+        delete_old_attempts();
+        self::assertSame(7, $this->ask()['order']['id'] ?? null);
+        // Without the entry, the shop would hear that nobody placed the deleted order.
+        Fake::$orders = [];
+        delete_old_attempts();
+        self::assertSame('missing', $this->ask()['state']);
+    }
+
+    public function test_deletes_only_old_attempts_without_an_order(): void
+    {
+        foreach ([[31, 7, true], [2, 7, true], [2, 0, false], [0, 0, true]] as [$days, $order, $kept]) {
             claim_attempt(self::ID, 'started');
             $this->age($days * 86400, $order);
             delete_old_attempts();
             self::assertSame($kept, read_attempt(self::ID) !== null);
+            $GLOBALS['wpdb']->query('DELETE FROM wp_options');
         }
     }
 }

@@ -12,7 +12,7 @@ use WP_REST_Response;
 
 const ATTEMPT_OPTION = 'tresen_attempt_';
 const ATTEMPT_META = '_tresen_attempt';
-const ATTEMPT_LIFETIME = 30 * 86400;
+const TICKET_LIFETIME = 30 * 86400;
 /** Everybody can create entries without an order, so they must not stay long. */
 const EMPTY_ATTEMPT_LIFETIME = 86400;
 /** After this time, a request without an order probably died. */
@@ -199,18 +199,21 @@ function is_attempt_running(string $id): bool
     return $patience !== null && $attempt['time'] >= time() - $patience;
 }
 
+/**
+ * An entry with an order stays forever. Without it, a customer who comes back would hear that
+ * nobody placed the order, even if it is paid or deleted. It is one short row for each order.
+ */
 function delete_old_attempts(): void
 {
     global $wpdb;
     $tickets = $wpdb->esc_like(ATTEMPT_OPTION . PAYPAL_TICKET) . '%';
-    $cutoff = time() - ATTEMPT_LIFETIME;
+    $cutoff = time() - TICKET_LIFETIME;
     $wpdb->query($wpdb->prepare(
-        "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s AND option_name NOT LIKE %s AND CAST(SUBSTRING_INDEX(option_value, '|', 1) AS UNSIGNED) < CASE WHEN option_value LIKE %s THEN %d ELSE %d END",
+        "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s AND option_name NOT LIKE %s AND option_value LIKE %s AND CAST(SUBSTRING_INDEX(option_value, '|', 1) AS UNSIGNED) < %d",
         $wpdb->esc_like(ATTEMPT_OPTION) . '%',
         $tickets,
         '%|0',
         time() - EMPTY_ATTEMPT_LIFETIME,
-        $cutoff,
     ));
     $expired = $wpdb->get_col($wpdb->prepare(
         "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s AND CAST(SUBSTRING_INDEX(option_value, '|', 1) AS UNSIGNED) < %d",

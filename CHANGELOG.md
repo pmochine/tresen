@@ -15,6 +15,7 @@ The npm packages and the WordPress plugin always have the same version.
 - Fixed in the WordPress plugin: `cancel()` could open the cart although a second Stripe payment for the same order had succeeded.
 - Fixed in the WordPress plugin: after a lost answer of Stripe, a second answer or a success without a payment ended the wait of 60 seconds too early.
 - Fixed in the WordPress plugin: if PayPal reported a captured payment and later showed the order only as approved, `cancel()` opened the cart. Now it stays locked until PayPal shows the capture.
+- Fixed in the WordPress plugin: a customer who came back after 30 days could hear that a paid order was never placed. The plugin now remembers every checkout request that placed an order.
 
 ## 0.1.0-alpha.1
 

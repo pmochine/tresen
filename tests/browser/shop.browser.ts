@@ -212,3 +212,16 @@ test('explains that a checkout in a second tab stopped the order', async ({ page
   await expect(page.getByTestId('problem')).toContainText('You can safely try again')
   expect((await control()).orders).toHaveLength(before)
 })
+
+test('does not call the cart empty if the shop does not answer', async ({ page }) => {
+  await toPayment(page)
+  await page.route('**/wc/store/v1/cart', (route) => route.abort())
+  for (const path of ['/', '/checkout']) {
+    await page.goto(path)
+    await expect(page.getByRole('main').getByRole('alert')).toContainText('did not answer')
+    await expect(page.getByRole('main')).not.toContainText(EMPTY, { useInnerText: true })
+  }
+  await page.unrouteAll()
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByRole('button', { name: 'Continue' })).toBeVisible()
+})

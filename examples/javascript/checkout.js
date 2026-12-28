@@ -73,7 +73,11 @@ function draw() {
   // The button is at the end of a long page, so the message can be outside the screen.
   if (problem && fresh) $('problem').scrollIntoView({ block: 'center' })
   $('unfinished').hidden = !unfinished
-  $('nothing').hidden = filled || unfinished || progress !== ''
+  // Without an answer of the shop, nobody knows if the cart is empty.
+  const unknown = Boolean(error && !cart) && !unfinished && !progress
+  say('no-answer', unknown ? explain(error) : '')
+  $('reload-checkout').hidden = !unknown
+  $('nothing').hidden = filled || unfinished || unknown || progress !== ''
   form.hidden = !filled || unfinished
   form.inert = progress !== '' || saving
   $('address-form').hidden = addressSaved
@@ -120,6 +124,7 @@ $('pay').addEventListener('click', async () => {
   seen = shop.get().cart.cart?.revision ?? ''
 })
 
+$('reload-checkout').addEventListener('click', () => shop.cart.refresh())
 $('recover').addEventListener('click', async () => settle(await shop.checkout.recover()))
 $('cancel').addEventListener('click', async () => settle(await shop.checkout.cancel()))
 form.addEventListener('change', draw)

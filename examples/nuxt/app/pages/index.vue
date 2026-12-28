@@ -2,7 +2,7 @@
 const { public: { tresen } } = useRuntimeConfig()
 interface Product { id: number; name: string; is_in_stock: boolean; prices: { price: string; currency_code: string; currency_minor_unit: number } }
 const { data: products, error: failure } = await useFetch<Product[]>('/wp-json/wc/store/v1/products', { baseURL: tresen.backend })
-const { cart, pending, error, add, update, remove } = useTresenCart()
+const { cart, pending, error, refresh, add, update, remove } = useTresenCart()
 const { open } = useTresenCheckout()
 const priceOf = ({ prices }: Product) => formatMinor(Number(prices.price), prices.currency_code, prices.currency_minor_unit)
 </script>
@@ -22,8 +22,9 @@ const priceOf = ({ prices }: Product) => formatMinor(Number(prices.price), price
   </ul>
 
   <h2>Cart</h2>
-  <p v-if="error" class="error" role="alert">{{ explain(error) }}</p>
-  <p v-if="!cart?.items.length && !open">The cart is empty.</p>
+  <p v-if="error" class="error" role="alert">{{ explain(error) }} <button v-if="!cart" @click="refresh">Try again</button></p>
+  <!-- Without an answer of the shop, nobody knows if the cart is empty. -->
+  <p v-if="!cart?.items.length && !open && !(error && !cart)">The cart is empty.</p>
   <template v-if="cart?.items.length">
     <ul class="lines">
       <li v-for="item in cart.items" :key="item.key" data-test="line">

@@ -4,7 +4,7 @@ import { bankTransfer } from '@tresen/core/bacs'
 import { payPal } from '@tresen/core/paypal'
 
 const { public: { tresen: { stripeKey } } } = useRuntimeConfig()
-const { cart, pending, error: cartError, customer: sendCustomer, shipping } = useTresenCart()
+const { cart, pending, error: cartError, refresh, customer: sendCustomer, shipping } = useTresenCart()
 const { state, open, outcome, error, submit, recover, cancel } = useTresenCheckout()
 const card = useTemplateRef('card')
 const method = ref<'stripe' | 'paypal' | 'bacs'>(stripeKey ? 'stripe' : 'bacs')
@@ -100,6 +100,8 @@ onMounted(async () => {
     </div>
   </section>
 
+  <!-- Without an answer of the shop, nobody knows if the cart is empty. -->
+  <p v-else-if="cartError && !cart && !progress" class="error" role="alert">{{ explain(cartError) }} <button @click="refresh">Try again</button></p>
   <p v-else-if="!cart?.items.length && !progress">The cart is empty. <NuxtLink to="/">Go to the products</NuxtLink></p>
 
   <WalletButtons v-if="stripeKey && cart?.items.length && !unfinished && !addressSaved" express :approve="payWithWallet" :inert="progress !== ''" />

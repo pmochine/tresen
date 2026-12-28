@@ -34,7 +34,7 @@ function problemOf({ outcome, error }: Pick<ReturnType<typeof useTresenCheckout>
 
 export function Checkout() {
   const { Link, go, form, setForm, stripeKey } = useSite()
-  const { cart, pending, error: cartError, customer: sendCustomer, shipping } = useTresenCart()
+  const { cart, pending, error: cartError, refresh, customer: sendCustomer, shipping } = useTresenCart()
   const checkout = useTresenCheckout()
   const { state, open, submit, recover, cancel } = checkout
   const card = useTresenCard({ element: { hidePostalCode: true } })
@@ -125,7 +125,10 @@ export function Checkout() {
           </div>
         </section>
       )}
-      {!unfinished && !filled && !progress && <p>The cart is empty. <Link href="/">Go to the products</Link></p>}
+      {/* Without an answer of the shop, nobody knows if the cart is empty. */}
+      {!unfinished && !filled && !progress && (cartError && !cart
+        ? <p className="error" role="alert">{explain(cartError)} <button onClick={refresh}>Try again</button></p>
+        : <p>The cart is empty. <Link href="/">Go to the products</Link></p>)}
 
       {stripeKey && filled && !unfinished && !addressSaved && (
         <div inert={progress !== ''}><WalletButtons express approve={payWithWallet} /></div>

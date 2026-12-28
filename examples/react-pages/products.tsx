@@ -14,7 +14,7 @@ export interface Product {
 
 export function Products({ products }: { products: Product[] }) {
   const { Link } = useSite()
-  const { cart, pending, error, add, update, remove } = useTresenCart()
+  const { cart, pending, error, refresh, add, update, remove } = useTresenCart()
   const { open } = useTresenCheckout()
   const locked = pending || open
   return (
@@ -33,8 +33,9 @@ export function Products({ products }: { products: Product[] }) {
       </ul>
 
       <h2>Cart</h2>
-      {error && <p className="error" role="alert">{explain(error)}</p>}
-      {!cart?.items.length ? !open && <p>The cart is empty.</p> : (
+      {error && <p className="error" role="alert">{explain(error)} {!cart && <button onClick={refresh}>Try again</button>}</p>}
+      {/* Without an answer of the shop, nobody knows if the cart is empty. */}
+      {!cart?.items.length ? !open && !(error && !cart) && <p>The cart is empty.</p> : (
         <>
           <ul>
             {cart.items.map(({ key, name, quantity, total }) => {

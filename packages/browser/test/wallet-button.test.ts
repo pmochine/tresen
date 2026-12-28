@@ -177,7 +177,7 @@ describe('wallet button', () => {
     expect(walletAmount(money(500, 'JPY', 0))).toEqual({ amount: 500, currency: 'jpy' })
     expect(walletAmount(money(500000, 'HUF', 2))).toEqual({ amount: 500000, currency: 'huf' })
     expect(walletAmount(money(500, 'MGA', 0))).toEqual({ amount: 500, currency: 'mga' })
-    for (const total of [money(0), money(5000, 'HUF', 0), money(500, 'MGA', 2), money(500, 'COP', 0), money(18, 'EUR', 0), money(50000, 'JPY', 2), money(500, 'ISK', 0), money(1000, 'KWD', 3)]) {
+    for (const total of [money(0), money(5000, 'HUF', 0), money(500, 'MGA', 2), money(500, 'COP', 0), money(18, 'EUR', 0), money(50000, 'JPY', 2), money(500, 'ISK', 0), money(1000, 'KWD', 3), money(500, 'UGX', 0), money(50000, 'UGX', 2)]) {
       expect(walletAmount(total)).toBeNull()
     }
   })

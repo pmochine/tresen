@@ -262,6 +262,21 @@ describe('submit', () => {
     },
   )
 
+  it.each([
+    ['another currency', '"currency_code":"EUR"', '"currency_code":"CHF"'],
+    ['other decimals', '"currency_minor_unit":2', '"currency_minor_unit":0'],
+  ])('orders nothing if the same number has %s', async (_name, before, after) => {
+    const { submit, review, server, attempt } = setup()
+    const reviewed = await review()
+    server.cart = JSON.parse(JSON.stringify(server.body()).replaceAll(before, after)) as Record<string, unknown>
+    const prepare = vi.fn(card.prepare)
+    const result = await submit({ ...card, prepare }, reviewed)
+    expect(result).toMatchObject({ ok: false, error: { kind: 'conflict', code: 'total-changed', delivery: 'not-sent', cart: { total: { amount: 1500 } } } })
+    expect(prepare).not.toHaveBeenCalled()
+    expect(server.posts).toHaveLength(0)
+    expect(await attempt()).toBeUndefined()
+  })
+
   const pickup = [{ package_id: 0, shipping_rates: [rate('flat', false), rate('pickup')] }]
 
   it('asks again if another tab chose another rate with the same price', async () => {
@@ -465,6 +480,21 @@ describe('failed orders', () => {
     const { submit, server, storage } = setup()
     server.routes['POST /store/checkout'] = () => { server.place(); return reply() }
     expect(await submit()).toMatchObject({ ok: true, value: { state: 'awaiting-transfer', orderId: 42 } })
+    expect(await storage.read()).toBeNull()
+  })
+
+  it('finds the first order if a successful reply carries the token of another cart', async () => {
+    const { submit, server, storage } = setup()
+    const ask = vi.fn(() => json(server.known))
+    server.routes['POST /tresen/attempt'] = ask
+    server.routes['POST /store/checkout'] = () => {
+      server.place()
+      return json({ order_id: 99, order_key: 'wc_order_other', payment_result: { payment_status: 'success' } }, 200, 't_2')
+    }
+    expect(await submit()).toMatchObject({ ok: true, value: { state: 'awaiting-transfer', orderId: 42 } })
+    expect(server.posts).toHaveLength(1)
+    expect(ask).toHaveBeenCalledOnce()
+    expect(server.lookups).toEqual([ref])
     expect(await storage.read()).toBeNull()
   })
 

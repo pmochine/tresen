@@ -54,11 +54,14 @@ export function createStore(browser: Browser | null) {
     store.set({ ...state, [part]: { ...before, ...next } })
   }
 
+  let openBefore = false
   browser?.client.checkout.subscribe((state) => {
+    const before = store.get().checkout
+    if (state === 'preparing') openBefore = before.open
     // An order locks the cart from the click on, but the session names it only shortly before it leaves.
-    // An error until then means that nothing was sent.
-    const starting = state === 'preparing' || store.get().checkout.state === 'preparing'
-    change('checkout', { state, ...(starting && { open: state !== 'error' }) })
+    // An error until then means that nothing was sent. The payment of another tab can still be open.
+    const starting = state === 'preparing' || before.state === 'preparing'
+    change('checkout', { state, ...(starting && { open: state !== 'error' || openBefore }) })
   })
 
   function need(): Browser {

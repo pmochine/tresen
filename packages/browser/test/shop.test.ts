@@ -80,6 +80,21 @@ describe('shop', () => {
     expect(shop.get().checkout.open).toBe(false)
   })
 
+  it('stays locked if the order of another tab refuses this one', async () => {
+    const { shop, checkout, report } = setup({ ...stored, attempt: { id: 'a', revision: 'c', gateway: 'stripe' } })
+    await shop.sync()
+    checkout.submit.mockImplementationOnce(async () => {
+      report('preparing')
+      report('error')
+      return bad('attempt-open')
+    })
+    const seen: boolean[] = []
+    shop.subscribe(() => { seen.push(shop.get().checkout.open) })
+    await shop.checkout.submit(order())
+    expect(seen).not.toContain(false)
+    expect(shop.get().checkout.open).toBe(true)
+  })
+
   it('takes the cart of a conflict and reports the error until the next success', async () => {
     const { shop, api } = setup()
     api.add.mockResolvedValueOnce(bad('sold-out', { cart: cart('conflict') }))

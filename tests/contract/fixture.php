@@ -201,14 +201,17 @@ add_filter('woocommerce_order_hold_stock_minutes', static function (int $minutes
 // Stripe does its work, but the answer never reaches WordPress.
 function tresen_fixture_lose_reply(mixed $response, array $arguments, string $url): mixed
 {
-    if (get_option('tresen_fixture_fault') !== 'stripe-reply-lost' || !is_array($response) || $arguments['method'] !== 'POST' || $url !== 'https://api.stripe.com/v1/payment_intents') {
+    if (get_option('tresen_fixture_fault') !== 'stripe-reply-lost' || $arguments['method'] !== 'POST' || $url !== 'https://api.stripe.com/v1/payment_intents') {
         return $response;
+    }
+    if ($response === false) {
+        // The sandbox. This request passes no hook of WordPress, so nobody sees its answer.
+        WpOrg\Requests\Requests::post($url, $arguments['headers'], $arguments['body']);
     }
     $lost = new WP_Error('http_request_failed', 'Operation timed out');
     do_action('http_api_debug', $lost, 'response', 'Fixture', $arguments, $url);
     return $lost;
 }
 add_filter('pre_http_request', 'tresen_fixture_lose_reply', 20, 3);
-add_filter('http_response', 'tresen_fixture_lose_reply', 20, 3);
 
 add_filter('pre_wp_mail', '__return_true');

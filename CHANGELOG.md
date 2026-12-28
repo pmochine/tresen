@@ -2,7 +2,7 @@
 
 The npm packages and the WordPress plugin always have the same version.
 
-## Unreleased
+## 0.1.0
 
 - Fixed in the WordPress plugin: a second order was possible with a bank transfer or a free order. It needed a lost reply while the server still worked on the first order. Now the cart stays locked until that request ends, or for ten minutes if the server stopped it.
 - Fixed in the WordPress plugin: if Stripe reported another amount or currency for a card payment without 3D Secure, the order still counted as paid. Now the order goes on hold with a private note, and the merchant decides.

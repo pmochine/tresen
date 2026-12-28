@@ -23,7 +23,7 @@
 ---
 
 > [!IMPORTANT]
-> This is a first alpha version (0.1.0-alpha.1), so the interface can still change.
+> This is an early version (0.1.0), so the interface can still change.
 > One shop uses Tresen. No customer has paid through it yet.
 
 ## What is Tresen?

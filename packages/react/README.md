@@ -3,7 +3,7 @@
 React hooks for [Tresen](https://github.com/pmochine/tresen), a headless checkout for WooCommerce.
 They work in Next.js, in TanStack Start and in other React apps.
 
-> This is an alpha version, so the interface can still change. To look around first, try the [example shops](https://github.com/pmochine/tresen/blob/main/examples/README.md).
+> This is an early version, so the interface can still change. To look around first, try the [example shops](https://github.com/pmochine/tresen/blob/main/examples/README.md).
 
 ## Install
 

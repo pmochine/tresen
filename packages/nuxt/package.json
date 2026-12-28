@@ -1,6 +1,6 @@
 {
   "name": "@tresen/nuxt",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0",
   "description": "Nuxt module for Tresen, a headless checkout for WooCommerce",
   "keywords": ["woocommerce", "headless", "checkout", "cart", "nuxt", "nuxt-module", "vue", "stripe", "paypal"],
   "homepage": "https://github.com/pmochine/tresen#readme",

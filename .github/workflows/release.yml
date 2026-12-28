@@ -1,0 +1,96 @@
+name: Release
+
+# A tag such as v0.1.0 publishes the npm packages and creates the GitHub release.
+# npm trusts this file by its name, so there is no npm token.
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Make sure that the tag is on main and matches every version
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          for name in core browser react nuxt wp; do
+            test "v$(jq -r .version "packages/$name/package.json")" = "$GITHUB_REF_NAME"
+          done
+          grep -qF "'${GITHUB_REF_NAME#v}'" packages/wp/tresen/status.php
+          grep -qxF " * Version: ${GITHUB_REF_NAME#v}" packages/wp/tresen.php
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: '8.5'
+          extensions: zip
+          coverage: none
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: |
+          for name in core browser react nuxt; do
+            (cd "packages/$name" && pnpm pack --out "$GITHUB_WORKSPACE/dist/$name.tgz")
+          done
+          pnpm zip:wp
+          awk -v heading="## ${GITHUB_REF_NAME#v}" '$0 == heading { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md |
+            sed -E "s#\]\((docs/|README\.md)#](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/\1#g" > dist/notes.md
+          grep -q '^- ' dist/notes.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: dist/
+          if-no-files-found: error
+
+  # Only this job can publish. It runs no code of a dependency.
+  npm:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+      - name: Publish what npm does not have yet
+        run: |
+          for name in core browser react nuxt; do
+            if npm view "@tresen/$name@${GITHUB_REF_NAME#v}" version 2>/dev/null | grep -q .; then
+              echo "@tresen/$name is already on npm"
+            else
+              npm publish "./dist/$name.tgz" --access public --tag latest
+            fi
+          done
+
+  github:
+    needs: npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+      - run: gh release create "$GITHUB_REF_NAME" "dist/tresen-${GITHUB_REF_NAME#v}.zip" --repo "$GITHUB_REPOSITORY" --verify-tag --title "${GITHUB_REF_NAME#v}" --notes-file dist/notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}

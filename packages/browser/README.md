@@ -3,7 +3,7 @@
 [Tresen](https://github.com/pmochine/tresen), a headless checkout for WooCommerce, for plain JavaScript and every framework.
 It keeps the cart and the checkout in step across tabs and saves them in the browser. The packages for Nuxt and React are built on it.
 
-> This is an alpha version, so the interface can still change. To look around first, try the [example shops](https://github.com/pmochine/tresen/blob/main/examples/README.md).
+> This is an early version, so the interface can still change. To look around first, try the [example shops](https://github.com/pmochine/tresen/blob/main/examples/README.md).
 
 ## Install
 

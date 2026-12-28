@@ -9,7 +9,7 @@ use WC_Order;
 use WP_REST_Request;
 use WP_REST_Response;
 
-const PLUGIN_VERSION = '0.1.0-alpha.1';
+const PLUGIN_VERSION = '0.1.0';
 
 function register_status(): void
 {

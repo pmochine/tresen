@@ -65,12 +65,13 @@ function end_intent(WC_Order $order, ?object $intent): void
             $intent = stripe_intent($id);
         }
         $helper = WC_Stripe_Order_Helper::get_instance();
-        if ($intent->status === 'canceled') {
+        if (is_dead($intent)) {
             // The order names only one payment, but another request can have started a second one.
-            $intent = find_listed_intent($order, $helper, $id);
-            if ($intent !== null && !is_settled($intent)) {
+            $other = find_listed_intent($order, $helper, $intent->status === 'canceled' ? $id : null);
+            if ($other !== null && !is_settled($other)) {
                 throw new RuntimeException('Stripe has another open payment for this order.');
             }
+            $intent = $other ?? $intent;
         }
         // The merchant can trash the order while Stripe answers.
         $order = $helper->get_uncached_order($order);

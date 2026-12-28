@@ -55,14 +55,15 @@ namespace {
     {
         /** @var list<string> */
         public static array $requests = [];
-        /** @var array<string, object> Answers by request. */
+        /** @var array<string, object> Answers by request. A closure can change other answers first. */
         public static array $answers = [];
 
         public static function request(array $body, string $path, string $method = 'POST'): object
         {
             self::$requests[] = "{$method} {$path}";
             [$path] = explode('?', $path);
-            return self::$answers["{$method} {$path}"] ?? throw new RuntimeException('offline');
+            $answer = self::$answers["{$method} {$path}"] ?? throw new RuntimeException('offline');
+            return $answer instanceof Closure ? $answer() : $answer;
         }
     }
 

@@ -12,9 +12,9 @@ The npm packages and the WordPress plugin always have the same version.
 - Fixed: the wallet stayed `ready` after the cart changed to a total that Stripe cannot charge, and a click did nothing. Now it reports `unavailable` until the cart fits again.
 - Fixed: if the browser storage was full, the confirmation page could show an earlier order of the same tab.
 - Fixed: a bank transfer order with a payment date that the shop put on hold asked the customer to pay again. Now its state is `on-hold`.
-- Fixed in the WordPress plugin: `cancel()` could open the cart although a second Stripe payment for the same order had succeeded.
+- Fixed in the WordPress plugin: `cancel()` could open the cart although a second Stripe payment for the same order had succeeded. The plugin also looks for it if the bank refused the first payment at the same moment.
 - Fixed in the WordPress plugin: after a lost answer of Stripe, a second answer or a success without a payment ended the wait of 60 seconds too early.
-- Fixed in the WordPress plugin: if PayPal reported a captured payment and later showed the order only as approved, `cancel()` opened the cart. Now it stays locked until PayPal shows the capture. This also applies if PayPal showed the capture once and the order stayed unpaid, for example after a partial refund.
+- Fixed in the WordPress plugin: if PayPal reported a captured payment and later showed the order only as approved, `cancel()` opened the cart. Now it stays locked until PayPal shows the capture. If PayPal showed the capture once and the order stayed unpaid, for example after a partial refund, the cart also stays locked.
 - Fixed in the WordPress plugin: a customer who came back after 30 days could hear that a paid order was never placed. The plugin now remembers every checkout request that placed an order.
 - Fixed in the WordPress plugin: if PayPal captured another amount or currency, the order still counted as paid. Now the order goes on hold with a private note, and the merchant decides.
 

@@ -203,6 +203,27 @@ final class StripeTest extends TestCase
         yield 'still running' => ['processing', 'error', 503, 'cancelled'];
     }
 
+    #[DataProvider('otherPayments')]
+    public function test_looks_for_another_payment_if_the_first_one_ended_without_us(?string $other, int $code, string $status): void
+    {
+        Fake::$orders[7]->update_status('cancelled');
+        $this->listed(['pi_1' => 'requires_action', ...($other === null ? [] : ['pi_2' => $other])]);
+        // The bank refuses the customer at the same moment, so Stripe does not cancel this payment.
+        WC_Stripe_API::$answers['POST payment_intents/pi_1/cancel'] = static function (): object {
+            WC_Stripe_API::$answers['GET payment_intents/pi_1']->status = 'requires_payment_method';
+            return (object) ['error' => (object) []];
+        };
+        self::assertSame($code, $this->call('confirm')->status);
+        self::assertSame($status, Fake::$orders[7]->get_status());
+    }
+
+    public static function otherPayments(): iterable
+    {
+        yield 'paid' => ['succeeded', 200, 'processing'];
+        yield 'open' => ['requires_action', 503, 'cancelled'];
+        yield 'none' => [null, 200, 'cancelled'];
+    }
+
     public function test_leaves_a_paid_order_that_the_merchant_cancelled(): void
     {
         Fake::$orders[7] = new WC_Order(status: 'cancelled', gateway: 'stripe', date_paid: new DateTimeImmutable());

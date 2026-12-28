@@ -832,6 +832,7 @@ describe('verify', () => {
     [status('processing', 'card', false, true), 'paid'], [status('completed', 'card', false, true), 'paid'],
     [status('processing', 'card', true), 'unknown'], [status('processing', 'cod'), 'unknown'],
     [status('on-hold', 'bacs'), 'awaiting-transfer'], [status('on-hold', 'card'), 'on-hold'],
+    [status('on-hold', 'bacs', false, true), 'on-hold'],
     [status('pending', 'card', true), 'pending'], [status('checkout-draft', 'card'), 'unknown'],
     [status('failed', 'card', true), 'failed'], [status('failed', 'card', true, true), 'unknown'],
     [status('cancelled', 'card'), 'cancelled'], [status('cancelled', 'card', false, true), 'unknown'],

@@ -54,7 +54,8 @@ export function interpretOrder(order: OrderStatus, gateway?: string): Outcome {
     return order.needsPayment || !order.hasPaymentDate ? unknown : { state: 'paid', ...verified }
   }
   if (order.status === 'on-hold') {
-    return { state: isOffline(order.gateway) ? 'awaiting-transfer' : 'on-hold', ...verified }
+    // With a payment date, the shop examines a transfer that it already recorded. A second one would be wrong.
+    return { state: isOffline(order.gateway) && !order.hasPaymentDate ? 'awaiting-transfer' : 'on-hold', ...verified }
   }
   if (order.status === 'pending') return { state: 'pending', ...verified }
   return !['checkout-draft', 'trash'].includes(order.status) && order.hasPaymentDate && !order.needsPayment

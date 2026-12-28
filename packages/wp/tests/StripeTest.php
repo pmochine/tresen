@@ -530,6 +530,40 @@ final class StripeTest extends TestCase
         self::assertTrue($expires());
     }
 
+    #[DataProvider('otherGateways')]
+    public function test_never_answers_for_an_online_gateway_that_it_does_not_know(string $gateway, string $status, bool $paid, int $code): void
+    {
+        foreach (['confirm', 'cancel'] as $action) {
+            Fake::$orders[7] = new WC_Order(status: $status, gateway: $gateway, date_paid: $paid ? new DateTimeImmutable() : null);
+            self::assertSame($code, $this->call($action)->status);
+            self::assertSame($status, Fake::$orders[7]->get_status());
+        }
+        self::assertSame([], WC_Stripe_API::$requests);
+    }
+
+    public static function otherGateways(): iterable
+    {
+        foreach (['pending', 'failed', 'cancelled'] as $status) {
+            yield "another provider, {$status}" => ['other_online', $status, false, 503];
+            yield "another method of Stripe, {$status}" => ['stripe_klarna', $status, false, 503];
+            foreach (['', 'bacs', 'cheque', 'cod'] as $gateway) {
+                yield "offline \"{$gateway}\", {$status}" => [$gateway, $status, false, 200];
+            }
+        }
+        yield 'another provider, paid' => ['other_online', 'processing', true, 200];
+        yield 'another provider, on hold' => ['other_online', 'on-hold', false, 200];
+        yield 'another provider, cancelled after the payment' => ['other_online', 'cancelled', true, 200];
+    }
+
+    public function test_woocommerce_still_cancels_unpaid_orders_of_other_gateways(): void
+    {
+        foreach ([[], ['_tresen_attempt' => self::ID]] as $meta) {
+            $order = Fake::$orders[7] = new WC_Order(status: 'pending', gateway: 'other_online', meta: $meta);
+            self::assertTrue(apply_filters('woocommerce_cancel_unpaid_order', true, $order));
+            self::assertFalse(apply_filters('woocommerce_cancel_unpaid_order', false, $order));
+        }
+    }
+
     public function test_marks_payments_without_the_order_key(): void
     {
         $metadata = apply_filters('wc_stripe_intent_metadata', ['order_id' => 7], Fake::$orders[7]);

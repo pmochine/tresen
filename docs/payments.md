@@ -149,6 +149,10 @@ A plugin that changes the amount for Stripe but not the order total, for example
 
 For PayPal, the same rule applies to the money that the plugin captures after the approval. The order goes on hold with a private note, and only the merchant can accept it.
 
+## Other online gateways
+
+If you write a payment adapter for another online gateway, Tresen cannot ask its provider. So a failed or cancelled order of this gateway stays `unknown`, and the cart stays locked. The merchant must check the payment at the provider, end or refund it, and then change the status of the order to "Refunded". A paid order works as usual.
+
 ## Known limits with Stripe
 
 - After a lost connection, the plugin waits 60 seconds before it trusts that Stripe has no payment. During this time the cart stays locked.

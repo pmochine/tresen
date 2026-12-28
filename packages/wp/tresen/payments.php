@@ -9,13 +9,20 @@ use WP_REST_Request;
 use WP_REST_Response;
 
 const HELD_META = '_tresen_other_money';
+/** Nobody can charge the customer with these. An order without a gateway is free. */
+const OFFLINE_GATEWAYS = ['', 'bacs', 'cheque', 'cod'];
 
 /** The routes that finish or stop a payment. Every gateway has its own functions for that. */
 function register_payments(): void
 {
     // WooCommerce cancels unpaid orders after a while, but the payment provider can have the money.
     add_filter('woocommerce_cancel_unpaid_order', static function (mixed $cancel, WC_Order $order): bool {
-        $clear = $cancel && ($order->get_payment_method() === PAYPAL_GATEWAY ? release_paypal($order) : confirm_payment($order));
+        // Nobody can ask another provider, so its orders keep the normal behavior of WooCommerce.
+        $clear = $cancel && match ($order->get_payment_method()) {
+            'stripe' => confirm_stripe($order),
+            PAYPAL_GATEWAY => release_paypal($order),
+            default => true,
+        };
         return $clear && (wc_get_order($order->get_id()) ?: $order)->has_status('pending');
     }, PHP_INT_MAX, 2);
     // A later webhook of the gateway must not accept other money. Only the merchant can do that.
@@ -45,7 +52,7 @@ function confirm_payment(WC_Order $order): bool
     return match ($order->get_payment_method()) {
         'stripe' => confirm_stripe($order),
         PAYPAL_GATEWAY => confirm_paypal($order),
-        default => true,
+        default => is_harmless($order),
     };
 }
 
@@ -55,8 +62,15 @@ function cancel_payment(WC_Order $order): bool
     return match ($order->get_payment_method()) {
         'stripe' => cancel_stripe($order),
         PAYPAL_GATEWAY => cancel_paypal($order),
-        default => true,
+        default => is_harmless($order),
     };
+}
+
+/** The plugin cannot ask any other online provider, and an unpaid order says nothing about a late payment. */
+function is_harmless(WC_Order $order): bool
+{
+    return in_array($order->get_payment_method(), OFFLINE_GATEWAYS, true)
+        || !$order->has_status([...UNPAID, 'cancelled', 'trash']) || $order->get_date_paid() !== null;
 }
 
 /** The payment provider has other money than the order asks for, so the merchant must look at the payment. */

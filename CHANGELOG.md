@@ -18,6 +18,7 @@ The npm packages and the WordPress plugin always have the same version.
 - Fixed in the WordPress plugin: a customer who came back after 30 days could hear that a paid order was never placed. The plugin now remembers every checkout request that placed an order.
 - Fixed in the WordPress plugin: if PayPal captured another amount or currency, the order still counted as paid. Now the order goes on hold with a private note, and the merchant decides.
 - Fixed in the WordPress plugin: after an order was on hold because of other money and the merchant opened it again, a later payment or review could stay blocked.
+- Fixed in the WordPress plugin: if an order of an online gateway other than Stripe card or PayPal failed or was cancelled, the cart opened although nobody had asked the provider. Now the result is `unknown`, and [the merchant must check the payment](docs/payments.md#other-online-gateways).
 
 ## 0.1.0-alpha.1
 

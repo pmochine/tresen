@@ -48,6 +48,7 @@ interface FixtureState {
   notes: string[]
   shipsTo: string | null
   items: string[]
+  stock: number | null
   payments: number
   intentStatus: string | null
 }

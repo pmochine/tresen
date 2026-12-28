@@ -160,6 +160,41 @@ describe('bank transfer', () => {
     expect((await storage.read())?.attempt).toBeUndefined()
   })
 
+  it('sells the last piece to only one of two guests', async () => {
+    for (let round = 0; round < 5; round++) {
+      await control({ stock: { id: fixture.last, value: 1 } })
+      const before = await control()
+      const guests = [await filled(fixture.last, 1), await filled(fixture.last, 1)]
+      // Both requests leave at the same moment.
+      let waiting = guests.length
+      let go = () => {}
+      const together = new Promise<void>((resolve) => { go = resolve })
+      for (const { network } of guests) {
+        network.intercept = async (method, path, send) => {
+          if (isCheckout(method, path)) {
+            if (--waiting === 0) go()
+            await together
+          }
+          return send()
+        }
+      }
+      const results = await Promise.all(guests.map(({ submit }) => submit()))
+      const state = await fixtureState({ stockOf: fixture.last })
+      expect(state.stock).toBe(0)
+      expect(state.orders).toHaveLength(before.length + 1)
+      expect(results.filter((result) => result.ok)).toHaveLength(1)
+
+      const refused = results.findIndex((result) => !result.ok)
+      expect(results[refused]).toMatchObject({ error: { code: expect.stringMatching(/^woocommerce_.*stock$/), delivery: 'rejected' } })
+      const { cart, submit, storage, network } = guests[refused]!
+      network.intercept = (_method, _path, send) => send()
+      expect((await storage.read())?.attempt).toBeUndefined()
+      const [line] = value(await cart.get()).items
+      if (line) value(await cart.remove({ key: line.key, previous: 1 }))
+      expect(value(await submit(value(await cart.add(fixture.tea, 1)))).state).toBe('awaiting-transfer')
+    }
+  })
+
   it.each([
     { moment: 'before the checkout', code: 'cart-changed' },
     { moment: 'before the request arrives', code: 'woocommerce_rest_cart_coupon_error' },

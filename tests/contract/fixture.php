@@ -23,6 +23,9 @@ add_action('rest_api_init', static function (): void {
             if (isset($body['trash'])) {
                 wc_get_order($body['trash'])->delete(false);
             }
+            if (isset($body['stock'])) {
+                wc_update_product_stock($body['stock']['id'], $body['stock']['value']);
+            }
             if (isset($body['coupon'])) {
                 $coupon = new WC_Coupon();
                 $coupon->set_code($body['coupon']);
@@ -107,6 +110,7 @@ add_action('rest_api_init', static function (): void {
                 'notes' => isset($body['statusOf']) ? array_column(wc_get_order_notes(['order_id' => $body['statusOf'], 'type' => 'internal']), 'content') : [],
                 'shipsTo' => isset($body['statusOf']) ? wc_get_order($body['statusOf'])->get_shipping_postcode() . ' ' . wc_get_order($body['statusOf'])->get_shipping_city() : null,
                 'items' => isset($body['statusOf']) ? array_map(static fn(WC_Order_Item $item): string => $item->get_name(), array_values(wc_get_order($body['statusOf'])->get_items())) : [],
+                'stock' => isset($body['stockOf']) ? (int) wc_get_product($body['stockOf'])->get_stock_quantity() : null,
                 'payments' => count(get_option('tresen_fixture_intents', [])),
                 'intentStatus' => isset($body['intentStatusOf'])
                     ? (get_option('tresen_fixture_intents', [])[$body['intentStatusOf']]['status'] ?? null) : null,

@@ -165,6 +165,20 @@ describe('submit', () => {
     expect(server.posts[0]).toMatchObject({ payment_method: 'card', payment_data: [{ key: 'token', value: 'pm_1' }], extensions: { shop: { a: 1 } } })
   })
 
+  it.each([[true, false], [false, true]])('asks again if the order needs a payment %s, then %s at the same total', async (before, after) => {
+    const { submit, server, attempt } = setup()
+    server.cart = { needs_payment: before }
+    server.order = { status: 'processing', gateway: '', needs_payment: false, has_payment_date: true }
+    server.routes['POST /store/cart/update-customer'] = () => {
+      const reply = json(server.body())
+      server.cart = { needs_payment: after }
+      return reply
+    }
+    expect(await submit()).toMatchObject({ ok: false, error: { kind: 'conflict', code: 'cart-changed', delivery: 'not-sent', cart: { needsPayment: after } } })
+    expect(server.posts).toEqual([])
+    expect(await attempt()).toBeUndefined()
+  })
+
   it('needs no gateway for a free order', async () => {
     const { submit, server } = setup()
     server.cart = { needs_payment: false, payment_methods: [] }

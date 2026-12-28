@@ -79,8 +79,11 @@ const wait = (milliseconds: number) => new Promise<void>((resolve) => { setTimeo
 const chosenRates = (rates: Cart['rates']): string => JSON.stringify(
   rates.filter((rate) => rate.selected).map((rate) => JSON.stringify([String(rate.packageId), rate.id])).sort())
 
-/** Finds a reason to ask the customer again before anything is sent. */
-function objection(cart: Cart, { payment, reviewed }: CheckoutInput): Result<null> {
+/**
+ * Finds a reason to ask the customer again before anything is sent. `prepared` tells if the
+ * adapter prepared a payment. The order cannot follow if the cart needs one now, or no longer.
+ */
+function objection(cart: Cart, { payment, reviewed }: CheckoutInput, prepared = cart.needsPayment): Result<null> {
   const extra = { cart, delivery: 'not-sent' } as const
   if (cart.items.length === 0) return fail('validation', 'cart-empty', extra)
   if (cart.revision !== reviewed.revision) return fail('conflict', 'cart-changed', extra)
@@ -94,7 +97,9 @@ function objection(cart: Cart, { payment, reviewed }: CheckoutInput): Result<nul
   if (cart.needsShipping && (cart.packages.length === 0 || !cart.packages.every((id) => selected.has(id)))) {
     return fail('validation', 'shipping-not-selected', extra)
   }
-  if (chosenRates(cart.rates) !== chosenRates(reviewed.rates)) return fail('conflict', 'cart-changed', extra)
+  if (cart.needsPayment !== prepared || chosenRates(cart.rates) !== chosenRates(reviewed.rates)) {
+    return fail('conflict', 'cart-changed', extra)
+  }
   if (cart.needsPayment && !cart.gateways.includes(payment.gateway)) return fail('gateway', 'gateway-unavailable', extra)
   return ok(null)
 }
@@ -286,7 +291,7 @@ export function createCheckout(
 
     // Another tab can change the cart until the attempt locks it, so look again after that.
     const latest = await cart.load(requests)
-    const unchanged = latest.ok ? objection(latest.value, input) : latest
+    const unchanged = latest.ok ? objection(latest.value, input, needsPayment) : latest
     if (!unchanged.ok) {
       await sessions.release(sessionId, attempt.id)
       return { ok: false, error: { ...unchanged.error, delivery: 'not-sent' } }

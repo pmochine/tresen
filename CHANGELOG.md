@@ -25,6 +25,12 @@ The npm packages and the WordPress plugin always have the same version.
 - Fixed: while an order was on its way, the cart buttons of the same tab still worked and did nothing. Now `open` is true from the click on `submit()`.
 - Fixed: after a lost reply to a cart change, the page showed the old quantity, and a second try added too much. Now it reads the cart again.
 - Fixed: if an order failed after the customer left the checkout, `recover()` removed the error before anybody saw it. Now the error stays until the next result.
+- Fixed in the examples: the JavaScript shop let the customer change the address while it was saved, so the order could go to another address than the page showed.
+- Fixed in the examples: a cancellation that came too late ended with a plain "Thank you". Now the page says that the order stays valid.
+- Fixed in the examples: if the shop did not answer, the page called the cart empty. Now it offers another try.
+- Fixed in the examples: a sold out item has a message with its name, and the customer sees texts and no error codes.
+- Fixed in the examples: if two tabs order at the same time, each one explains what happened to the order.
+- Fixed in the examples: the keyboard keeps its place after each step, and a refused postcode or email is marked.
 
 ## 0.1.0-alpha.1
 

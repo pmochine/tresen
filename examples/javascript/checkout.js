@@ -15,6 +15,7 @@ const form = $('form')
 const stripeKey = import.meta.env.VITE_STRIPE_KEY
 const card = stripeKey ? createCard(stripeKey, { element: { hidePostalCode: true } }) : null
 let addressSaved = false
+let saving = false
 let changed = false
 // The items that the customer saw here. Another tab can change the cart at any time.
 let seen = ''
@@ -74,7 +75,7 @@ function draw() {
   $('unfinished').hidden = !unfinished
   $('nothing').hidden = filled || unfinished || progress !== ''
   form.hidden = !filled || unfinished
-  form.inert = progress !== ''
+  form.inert = progress !== '' || saving
   $('address-form').hidden = addressSaved
   $('address-saved').hidden = !addressSaved
   say('address-error', error ? explain(error) : '')
@@ -89,7 +90,11 @@ form.addEventListener('submit', async (event) => {
   event.preventDefault()
   if (addressSaved) return
   const details = customer()
+  // The customer must not change a field now, because the page would show another address than the order has.
+  saving = true
+  draw()
   const result = await shop.cart.customer(details)
+  saving = false
   addressSaved = result.ok
   if (result.ok) seen = result.value.revision
   const { firstName, lastName, address1, postcode, city, email } = details.billing

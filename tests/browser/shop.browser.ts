@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { control, pay, result, session, SHOP, toPayment } from './shop.ts'
+import { control, hold, pay, result, session, SHOP, toPayment } from './shop.ts'
 
 test('orders with a bank transfer and still knows the order after a reload', async ({ page }) => {
   const problems: string[] = []
@@ -131,4 +131,15 @@ test('the server sends no session and no secret', async ({ page, request }) => {
   const html = await (await request.get('/checkout')).text()
   expect(html).not.toContain(token)
   expect(html).not.toMatch(/sk_test_|rk_test_|tresen:session/)
+})
+
+test('locks the address while the shop saves it', async ({ page }) => {
+  await toPayment(page)
+  await page.getByRole('button', { name: 'Change the address' }).click()
+  const saving = await hold(page, '**/cart/update-customer')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await saving.arrived
+  await expect(page.locator('form')).toHaveJSProperty('inert', true)
+  await saving.release()
+  await expect(page.getByTestId('total')).toBeVisible()
 })

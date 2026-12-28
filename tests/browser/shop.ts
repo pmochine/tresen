@@ -19,6 +19,19 @@ export async function toPayment(page: Page): Promise<void> {
   await expect(page.getByTestId('total')).toBeVisible()
 }
 
+/** Stops matching requests until `release` runs. Then they go on, or they fail like a lost connection. */
+export async function hold(page: Page, url: string): Promise<{ arrived: Promise<void>; release: (action?: 'continue' | 'abort') => Promise<void> }> {
+  let arrive = () => {}
+  let open: (action: 'continue' | 'abort') => void = () => {}
+  const arrived = new Promise<void>((resolve) => { arrive = resolve })
+  const opened = new Promise<'continue' | 'abort'>((resolve) => { open = resolve })
+  await page.route(url, async (route) => {
+    arrive()
+    await route[await opened]()
+  })
+  return { arrived, release: async (action = 'continue') => { open(action); await page.unrouteAll({ behavior: 'wait' }) } }
+}
+
 export const pay = (page: Page) => page.getByRole('button', { name: 'Order and pay' }).click()
 export const result = (page: Page) => page.getByTestId('result')
 export const session = (page: Page) => page.evaluate(() => localStorage.getItem('tresen:session'))

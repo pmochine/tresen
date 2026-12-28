@@ -619,6 +619,28 @@ final class PayPalTest extends TestCase
         self::assertInstanceOf(WP_Error::class, $this->capture());
     }
 
+    public function test_books_nothing_if_the_ticket_cannot_remember_the_money(): void
+    {
+        $this->capture();
+        $this->answer(new WP_Error('http_request_failed'));
+        $this->age(61);
+        PPCP::$status = 'COMPLETED';
+        PPCP::$capture = 'PARTIALLY_REFUNDED';
+        PPCP::$calls = [];
+        // The database loses only this one change.
+        $GLOBALS['wpdb']->query("CREATE TRIGGER lost BEFORE UPDATE ON wp_options WHEN NEW.option_value LIKE '%|checking|%' BEGIN SELECT RAISE(IGNORE); END");
+        self::assertSame(503, $this->call('confirm')->status);
+        $GLOBALS['wpdb']->query('DROP TRIGGER lost');
+        self::assertNotContains('settle', PPCP::$calls);
+        self::assertSame('finished', ticket_state(self::ID));
+        // An old answer without the capture must not open the cart.
+        $this->age(601);
+        PPCP::$status = 'APPROVED';
+        PPCP::$capture = null;
+        self::assertSame(503, $this->call('cancel')->status);
+        self::assertSame('pending', Fake::$orders[7]->get_status());
+    }
+
     public static function unbooked(): iterable
     {
         yield 'refunded in part' => ['PARTIALLY_REFUNDED', false];

@@ -170,12 +170,10 @@ function finish_attempt(string $id): void
     move_attempt($id, 'started', 'finished');
 }
 
-function move_attempt(string $id, string $from, string $to): void
+function move_attempt(string $id, string $from, string $to): bool
 {
     $attempt = read_attempt($id);
-    if ($attempt !== null && $attempt['state'] === $from) {
-        replace_attempt($id, $attempt, $to, $attempt['order']);
-    }
+    return $attempt !== null && $attempt['state'] === $from && replace_attempt($id, $attempt, $to, $attempt['order']);
 }
 
 /** Without this step, a request that the server killed would lock the cart of the customer. */

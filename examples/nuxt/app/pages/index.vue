@@ -23,8 +23,8 @@ const priceOf = ({ prices }: Product) => formatMinor(Number(prices.price), price
 
   <h2>Cart</h2>
   <p v-if="error" class="error" role="alert">{{ explain(error) }}</p>
-  <p v-if="!cart?.items.length">The cart is empty.</p>
-  <template v-else>
+  <p v-if="!cart?.items.length && !open">The cart is empty.</p>
+  <template v-if="cart?.items.length">
     <ul class="lines">
       <li v-for="item in cart.items" :key="item.key" data-test="line">
         <span>{{ item.name }}</span>

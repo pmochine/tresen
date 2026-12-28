@@ -41,7 +41,7 @@ function draw({ cart: { cart, error, pending }, checkout: { open } }) {
   $('offers').replaceChildren(...products.map((product) => offer(product, locked)))
   $('lines').replaceChildren(...items.map((item) => line(item, locked)))
   $('locked').hidden = !open
-  $('empty').hidden = items.length > 0
+  $('empty').hidden = items.length > 0 || open
   $('to-checkout').hidden = items.length === 0
   $('count').textContent = open ? 'open payment' : String(items.reduce((sum, { quantity }) => sum + quantity, 0))
   say('cart-error', error ? explain(error) : '')

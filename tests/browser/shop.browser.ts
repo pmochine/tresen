@@ -143,3 +143,72 @@ test('locks the address while the shop saves it', async ({ page }) => {
   await saving.release()
   await expect(page.getByTestId('total')).toBeVisible()
 })
+
+test('locks the cart in the tab that orders and shows a failure that came after the customer left', async ({ page }) => {
+  await toPayment(page)
+  await page.getByLabel('Bank transfer').check()
+  const before = (await control()).orders.length
+  const order = await hold(page, '**/wc/store/v1/checkout')
+  await pay(page)
+  await order.arrived
+  await page.getByRole('link', { name: 'Tresen example shop' }).click()
+  await expect(page.getByText('A payment is still open')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Add Tea' })).toBeDisabled()
+  await order.release('abort')
+  await expect(page.getByRole('button', { name: 'Add Tea' })).toBeEnabled()
+  await page.getByRole('link', { name: 'Go to the checkout' }).click()
+  await expect(page.getByTestId('problem')).toContainText('did not answer')
+  expect((await control()).orders).toHaveLength(before)
+})
+
+test('shows the true quantity after a lost reply', async ({ page }) => {
+  await page.goto('/')
+  await page.route('**/cart/add-item', async (route) => {
+    if (route.request().method() === 'POST') await route.fetch()
+    await route.abort()
+  })
+  await page.getByRole('button', { name: 'Add Tea' }).click()
+  await expect(page.getByRole('main').getByRole('alert')).toContainText('did not answer')
+  await expect(page.getByTestId('quantity')).toHaveText('1')
+})
+
+/** The JavaScript shop has other words for it on the checkout page. */
+const EMPTY = /The cart is empty|There is nothing to pay/
+
+test('two tabs order at the same time: one order, and the other tab says so', async ({ page, context }) => {
+  await toPayment(page)
+  await page.getByLabel('Bank transfer').check()
+  const other = await context.newPage()
+  await other.goto('/checkout')
+  await other.getByRole('button', { name: 'Continue' }).click()
+  await other.getByLabel('Bank transfer').check()
+  const before = (await control()).orders.length
+  const check = await hold(other, '**/tresen/v1/version')
+  await pay(other)
+  await check.arrived
+  const order = await hold(page, '**/wc/store/v1/checkout')
+  await pay(page)
+  await order.arrived
+  await check.release()
+  await expect(other.getByTestId('problem')).toContainText('already being ordered')
+  await order.release()
+  await expect(result(page)).toHaveAttribute('data-state', 'awaiting-transfer')
+  await expect(other.getByRole('main')).toContainText(EMPTY, { useInnerText: true })
+  await expect(other.getByRole('main')).not.toContainText('still open', { useInnerText: true })
+  expect((await control()).orders).toHaveLength(before + 1)
+})
+
+test('explains that a checkout in a second tab stopped the order', async ({ page, context }) => {
+  await toPayment(page)
+  await page.getByLabel('Bank transfer').check()
+  const before = (await control()).orders.length
+  const order = await hold(page, '**/wc/store/v1/checkout')
+  await pay(page)
+  await order.arrived
+  const other = await context.newPage()
+  await other.goto('/checkout')
+  await expect(other.getByTestId('problem')).toContainText('did not reach the shop')
+  await order.release()
+  await expect(page.getByTestId('problem')).toContainText('You can safely try again')
+  expect((await control()).orders).toHaveLength(before)
+})

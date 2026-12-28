@@ -14,7 +14,9 @@ const TEXTS: Record<string, string> = {
   'total-changed': 'The total changed. Please look at it again and confirm once more.',
   'plugin-too-old': 'The shop needs a newer checkout plugin. Your order was not sent.',
   'plugin-too-new': 'The shop needs a newer checkout app. Your order was not sent.',
-  'attempt-open': 'A payment is still open. Finish or cancel it first.',
+  // These texts must also be true after the other tab finished.
+  'attempt-open': 'This cart was already being ordered, maybe in another tab. Look there for the result before you order again.',
+  tresen_attempt_closed: 'Your order was stopped, because the checkout was opened again, maybe in another tab. Nothing was ordered. You can safely try again.',
   'gateway-unavailable': 'This payment method is not available.',
   'shipping-not-selected': 'Please choose a shipping method.',
   'order-not-placed': 'Your order did not reach the shop. You can safely try again.',

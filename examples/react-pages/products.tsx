@@ -34,7 +34,7 @@ export function Products({ products }: { products: Product[] }) {
 
       <h2>Cart</h2>
       {error && <p className="error" role="alert">{explain(error)}</p>}
-      {!cart?.items.length ? <p>The cart is empty.</p> : (
+      {!cart?.items.length ? !open && <p>The cart is empty.</p> : (
         <>
           <ul>
             {cart.items.map(({ key, name, quantity, total }) => {

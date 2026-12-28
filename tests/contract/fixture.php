@@ -122,6 +122,8 @@ add_action('rest_api_init', static function (): void {
                 'payments' => count(get_option('tresen_fixture_intents', [])),
                 'refunds' => isset($body['intentStatusOf'])
                     ? (get_option('tresen_fixture_intents', [])[$body['intentStatusOf']]['refunds'] ?? 0) : 0,
+                'refundAttempts' => isset($body['intentStatusOf'])
+                    ? (get_option('tresen_fixture_intents', [])[$body['intentStatusOf']]['refund_attempts'] ?? 0) : 0,
                 'intentStatus' => isset($body['intentStatusOf'])
                     ? (get_option('tresen_fixture_intents', [])[$body['intentStatusOf']]['status'] ?? null) : null,
             ];
@@ -145,12 +147,14 @@ add_action('woocommerce_before_order_object_save', static function (WC_Order $or
 
 // A hook of another plugin breaks after WooCommerce saved the new status of the order.
 add_action('woocommerce_order_status_on-hold', static function (): void {
-    match (get_option('tresen_fixture_fault')) {
-        'hook-error' => throw new Error('Fixture fault'),
-        // Nobody can catch this end, as after a lack of memory.
-        'hook-death' => exit,
-        default => null,
-    };
+    $fault = get_option('tresen_fixture_fault');
+    if ($fault !== 'hook-error' && $fault !== 'hook-death') {
+        return;
+    }
+    // The test must see that the request came this far.
+    update_option('tresen_fixture_fault', "{$fault}-reached");
+    // Nobody can catch the exit, as after a lack of memory.
+    $fault === 'hook-error' ? throw new Error('Fixture fault') : exit;
 });
 
 // One slow request: a hook of another plugin takes long before the payment starts. It goes on

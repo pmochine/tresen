@@ -51,6 +51,7 @@ interface FixtureState {
   stock: number | null
   payments: number
   refunds: number
+  refundAttempts: number
   intentStatus: string | null
 }
 

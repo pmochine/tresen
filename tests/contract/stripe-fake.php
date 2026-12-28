@@ -82,6 +82,9 @@ function tresen_fake_stripe(string $method, string $path, array $body): array
     if ($method === 'POST' && $path === 'refunds') {
         // The payment itself stays "succeeded". Only its charge names the refund.
         $id = substr($body['charge'], 3);
+        // Another refund for the same payment is an error, also if Stripe refuses it.
+        $intents[$id]['refund_attempts'] = ($intents[$id]['refund_attempts'] ?? 0) + 1;
+        update_option('tresen_fixture_intents', $intents, false);
         $refunded = $intents[$id]['refunded'] ?? 0;
         $amount = (int) ($body['amount'] ?? $intents[$id]['amount'] - $refunded);
         if ($amount > $intents[$id]['amount'] - $refunded) {

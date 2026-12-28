@@ -388,6 +388,7 @@ describe('recovery', () => {
     }
     void submit()
     await placed
+    expect((await fixtureState()).fault).toBe(`${fault}-reached`)
     // The customer reloads the page before the reply arrives.
     network.intercept = (_method, _path, send) => send()
     await control({ fault: '' })

@@ -230,10 +230,11 @@ describe(`Stripe card (${mode})`, () => {
     await control({ status: { id: order, value: 'cancelled' }, authenticated: intent })
     for (let delivery = 0; delivery < 2; delivery++) {
       const state = await fixtureState({ succeeded: intent, statusOf: order, intentStatusOf: intent })
-      expect(state).toMatchObject({ orderStatus: 'cancelled', paid: false, refunds: 1 })
-      expect(value(await open().checkout.recover())?.state).not.toBe('paid')
+      expect(state).toMatchObject({ orderStatus: 'cancelled', paid: false, refunds: 1, refundAttempts: 1 })
+      expect(value(await open().checkout.recover())?.state).toBe('unknown')
+      expect((await storage.read())?.attempt).toBeDefined()
     }
-    expect(await fixtureState({ statusOf: order, intentStatusOf: intent })).toMatchObject({ orderStatus: 'cancelled', paid: false, refunds: 1 })
+    expect(await fixtureState({ statusOf: order, intentStatusOf: intent })).toMatchObject({ orderStatus: 'cancelled', paid: false, refunds: 1, refundAttempts: 1 })
 
     // The merchant records the refund, and the customer can order again.
     await control({ status: { id: order, value: 'refunded' } })
@@ -248,7 +249,7 @@ describe(`Stripe card (${mode})`, () => {
     await control({ status: { id: order, value: 'cancelled' }, authenticated: intent })
     expect(value(await checkout.recover())?.state).toBe('paid')
     for (let delivery = 0; delivery < 2; delivery++) {
-      expect(await fixtureState({ succeeded: intent, statusOf: order, intentStatusOf: intent })).toMatchObject({ orderStatus: 'processing', paid: true, refunds: 0 })
+      expect(await fixtureState({ succeeded: intent, statusOf: order, intentStatusOf: intent })).toMatchObject({ orderStatus: 'processing', paid: true, refunds: 0, refundAttempts: 0 })
     }
     expect(value(await visitor().checkout.verify(attempt.ref!)).state).toBe('paid')
   })

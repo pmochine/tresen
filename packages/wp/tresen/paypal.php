@@ -30,7 +30,8 @@ const PAYPAL_CAPTURE = '~/v2/checkout/orders/([A-Z0-9]+)/(?:capture|authorize)/?
  * capture the money only while the ticket is open, no matter which code starts the capture.
  *
  * `started`: the customer can pay. `asking`: a capture runs. `doubtful`: PayPal gave no clear
- * answer. `finished`: PayPal accepted the capture. `closed`: nobody can capture anymore.
+ * answer. `finished`: PayPal accepted the capture. `checking`: the plugin asks PayPal about a
+ * finished capture. `closed`: nobody can capture anymore.
  */
 function register_paypal(?string $return_url): void
 {
@@ -204,7 +205,7 @@ function delete_old_ticket(string $id, int $cutoff): void
         return;
     }
     $order = $ticket['order'] === 0 ? null : fresh_order($ticket['order']);
-    if ($order !== null && ($order->has_status([...UNPAID, 'trash']) || in_array($ticket['state'], ['asking', 'doubtful'], true)
+    if ($order !== null && ($order->has_status([...UNPAID, 'trash']) || in_array($ticket['state'], ['asking', 'checking', 'doubtful'], true)
         || ($order->has_status('cancelled') && $ticket['state'] === 'finished'))) {
         return;
     }
@@ -370,11 +371,14 @@ function settle_ticket(WC_Order $order, string $id): bool
         return true;
     }
     // After a clear answer, the gateway still needs a moment to change the order.
-    $patience = $ticket['state'] === 'asking' ? PAYMENT_PATIENCE : DOUBT_PATIENCE;
-    if ($ticket['time'] >= time() - $patience || !replace_attempt($name, $ticket, 'asking', $ticket['order'])) {
+    $patience = in_array($ticket['state'], ['asking', 'checking'], true) ? PAYMENT_PATIENCE : DOUBT_PATIENCE;
+    // PayPal said that it has the money. An old answer without a capture must not hide that.
+    $reported = in_array($ticket['state'], ['finished', 'checking'], true);
+    $asking = $reported ? 'checking' : 'asking';
+    if ($ticket['time'] >= time() - $patience || !replace_attempt($name, $ticket, $asking, $ticket['order'])) {
         return false;
     }
-    $next = 'doubtful';
+    $next = $reported ? 'finished' : 'doubtful';
     try {
         $paypal = paypal_order($id);
         if ($paypal !== null && has_money($paypal)) {
@@ -393,6 +397,9 @@ function settle_ticket(WC_Order $order, string $id): bool
                 }
             }
             $next = 'finished';
+        } elseif ($reported && ($paypal === null || captures($paypal) === [])) {
+            wc_get_logger()->error('PayPal reported a capture but does not show it. Check the payment and change the order status.', ['source' => 'tresen', 'order' => $order->get_id()]);
+            return false;
         } elseif ($paypal !== null && $paypal->status()->is('COMPLETED') && captures($paypal) === []) {
             // A completed order has a capture, so this answer is not complete.
             return false;
@@ -400,7 +407,7 @@ function settle_ticket(WC_Order $order, string $id): bool
             $next = $paypal === null || $paypal->status()->is('COMPLETED') ? 'closed' : 'started';
         }
     } finally {
-        move_attempt($name, 'asking', $next);
+        move_attempt($name, $asking, $next);
     }
     return true;
 }

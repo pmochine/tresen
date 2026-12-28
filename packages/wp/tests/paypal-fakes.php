@@ -13,6 +13,8 @@ namespace WooCommerce\PayPalCommerce {
         /** @var list<string> */
         public static array $calls = [];
         public static ?\Closure $process = null;
+        /** Runs while the gateway asks PayPal for the order. */
+        public static ?\Closure $reading = null;
 
         public function process(\WC_Order $order): void
         {
@@ -26,6 +28,7 @@ namespace WooCommerce\PayPalCommerce {
         public function order(string $id): object
         {
             self::$calls[] = "read {$id}";
+            self::$reading === null || (self::$reading)();
             if (self::$failure !== null) {
                 do_action('http_api_debug', self::$failure, 'response', 'Requests', [], "https://api-m.sandbox.paypal.com/v2/checkout/orders/{$id}");
                 // The gateway uses this code for a missing order and for every empty answer.

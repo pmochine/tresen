@@ -299,11 +299,12 @@ final class PayPalTest extends TestCase
         self::assertSame(200, $this->call('confirm')->status);
         $this->capture();
         Fake::$orders[7]->update_status('cancelled');
-        foreach (['asking', 'doubtful'] as $state) {
+        foreach (['asking', 'checking', 'doubtful'] as $state) {
             $this->age(31 * 86400);
             Tresen\delete_old_attempts();
             self::assertSame($state, ticket_state(self::ID));
-            Tresen\move_attempt('paypal_' . self::ID, 'asking', 'doubtful');
+            Tresen\move_attempt('paypal_' . self::ID, 'checking', 'doubtful');
+            Tresen\move_attempt('paypal_' . self::ID, 'asking', 'checking');
         }
         PPCP::$status = PPCP::$capture = 'COMPLETED';
         self::assertSame('processing', $this->call('confirm')->data['status']);
@@ -431,6 +432,67 @@ final class PayPalTest extends TestCase
         $this->age(61);
         PPCP::$capture = 'COMPLETED';
         self::assertSame('processing', $this->call('confirm')->data['status']);
+    }
+
+    #[DataProvider('contradictions')]
+    public function test_waits_until_paypal_shows_the_money_that_it_reported(array $answer, string $status, ?array $failure): void
+    {
+        $this->capture();
+        $this->answer($answer);
+        foreach (['cancel', 'confirm', 'cancel'] as $action) {
+            $this->age(61);
+            PPCP::$status = $status;
+            PPCP::$failure = $failure;
+            self::assertSame(503, $this->call($action)->status);
+            self::assertSame('pending', Fake::$orders[7]->get_status());
+            self::assertInstanceOf(WP_Error::class, $this->capture());
+        }
+        self::assertCount(3, PPCP::$calls);
+        $this->age(61);
+        PPCP::$failure = null;
+        PPCP::$status = PPCP::$capture = 'COMPLETED';
+        self::assertSame('processing', $this->call('cancel')->data['status']);
+    }
+
+    public static function contradictions(): iterable
+    {
+        $before = ['status' => 422, 'body' => '{"details":[{"issue":"ORDER_ALREADY_CAPTURED"}]}'];
+        yield 'captured before, but only approved' => [$before, 'APPROVED', null];
+        yield 'accepted, but only approved' => [['status' => 201, 'body' => ''], 'APPROVED', null];
+        yield 'captured before, but completed without a capture' => [$before, 'COMPLETED', null];
+        yield 'captured before, but unknown' => [$before, '', ['status' => 404, 'body' => '{"name":"RESOURCE_NOT_FOUND"}']];
+    }
+
+    public function test_remembers_the_reported_money_if_the_server_stops_while_it_asks(): void
+    {
+        $this->capture();
+        $this->answer(['status' => 422, 'body' => '{"details":[{"issue":"ORDER_ALREADY_CAPTURED"}]}']);
+        $this->age(61);
+        PPCP::$status = new RuntimeException('offline');
+        $states = [];
+        PPCP::$reading = function () use (&$states): void { $states[] = ticket_state(self::ID); };
+        self::assertSame(503, $this->call('cancel')->status);
+        self::assertSame('finished', ticket_state(self::ID));
+        // The server stopped while it asked, so nobody wrote down the result.
+        $GLOBALS['wpdb']->query("UPDATE wp_options SET option_value = REPLACE(option_value, '|finished|', '|{$states[0]}|')");
+        $this->age(599);
+        self::assertSame(503, $this->call('cancel')->status);
+        self::assertCount(1, $states);
+        $this->age(601);
+        PPCP::$status = 'APPROVED';
+        self::assertSame(503, $this->call('cancel')->status);
+        self::assertCount(2, $states);
+        self::assertSame('finished', ticket_state(self::ID));
+    }
+
+    public function test_a_declined_capture_opens_the_cart_again(): void
+    {
+        $this->capture();
+        $this->answer(['status' => 422, 'body' => '{"details":[{"issue":"ORDER_ALREADY_CAPTURED"}]}']);
+        $this->age(61);
+        PPCP::$status = 'COMPLETED';
+        PPCP::$capture = 'DECLINED';
+        self::assertSame('cancelled', $this->call('cancel')->data['status']);
     }
 
     public function test_waits_if_paypal_does_not_answer(): void

@@ -97,6 +97,7 @@ add_action('rest_api_init', static function (): void {
                 'paid' => isset($body['statusOf']) && wc_get_order($body['statusOf'])->get_date_paid() !== null,
                 // Only the merchant can see a private note.
                 'notes' => isset($body['statusOf']) ? array_column(wc_get_order_notes(['order_id' => $body['statusOf'], 'type' => 'internal']), 'content') : [],
+                'shipsTo' => isset($body['statusOf']) ? wc_get_order($body['statusOf'])->get_shipping_postcode() . ' ' . wc_get_order($body['statusOf'])->get_shipping_city() : null,
                 'intentStatus' => isset($body['intentStatusOf'])
                     ? (get_option('tresen_fixture_intents', [])[$body['intentStatusOf']]['status'] ?? null) : null,
             ];

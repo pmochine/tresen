@@ -288,6 +288,25 @@ describe('recovery', () => {
     expect(await control()).toHaveLength(before.length + 1)
   })
 
+  it('sends only the new order to an address that changed after a stopped attempt', async () => {
+    const before = await control()
+    const { submit, checkout, cart, customer, reviewed } = await filled()
+    await control({ fault: 'before-payment' })
+    expect(await submit()).toMatchObject({ ok: false, error: { code: 'payment-not-started' } })
+    await control({ fault: '' })
+    const [stopped] = (await control()).filter((id) => !before.includes(id))
+
+    const moved = { ...customer, shipping: { ...customer.shipping, city: 'Other town', postcode: '80331' } }
+    const again = value(await cart.customer(moved))
+    // The rate and the total are the same, so only the address tells the two orders apart.
+    expect(again.total).toEqual(reviewed.total)
+    expect(value(await checkout.submit({ customer: moved, reviewed: again, payment: bankTransfer() })).state).toBe('awaiting-transfer')
+    const placed = (await control()).filter((id) => !before.includes(id) && id !== stopped)
+    expect(placed).toHaveLength(1)
+    expect(await fixtureState({ statusOf: placed[0] })).toMatchObject({ orderStatus: 'on-hold', shipsTo: '80331 Other town' })
+    expect(await fixtureState({ statusOf: stopped })).toMatchObject({ orderStatus: 'pending', paid: false, shipsTo: '10115 Town' })
+  })
+
   it.each(['hook-error', 'hook-death'])('finds the one order after a PHP error in a hook for its new status (%s)', async (fault) => {
     const before = await control()
     const { submit, open, storage, network } = await filled()

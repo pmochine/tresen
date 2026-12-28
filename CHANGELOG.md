@@ -9,6 +9,7 @@ The npm packages and the WordPress plugin always have the same version.
 - Fixed: if the merchant changed the payment method of an order and cancelled it, the cart opened again although its Stripe or PayPal payment was still open.
 - Fixed: an order could use a shipping rate that another tab chose at the same price. Now `submit()` asks again. `reviewed` also needs `rates`, so pass the whole cart.
 - Fixed: in express mode, a late reply for an earlier address removed the state from the current shipping address.
+- Fixed: the wallet stayed `ready` after the cart changed to a total that Stripe cannot charge, and a click did nothing. Now it reports `unavailable` until the cart fits again.
 
 ## 0.1.0-alpha.1
 

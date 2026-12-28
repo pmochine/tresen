@@ -219,12 +219,21 @@ export function createWalletButton({ stripe, cart, approve, report, locale, elem
     }
   }
 
-  /** Express mode needs a rate to show, so a cart without one has no working button. */
+  /**
+   * Stripe must be able to charge the total, and express mode needs a rate to show. Otherwise the
+   * button does not work.
+   */
   function reportReady() {
     if (failed || !loaded) return
     const current = cart()
     if (express && !current) return
-    report(offered && (!express || !current || shippingRates(current)) ? 'ready' : 'unavailable')
+    const usable = !current || (walletAmount(current.total) !== null && (!express || shippingRates(current) !== null))
+    if (!usable && reviewed) {
+      // A shop can remove an unavailable button, and that would close the open wallet.
+      refreshAfterSheet = true
+      return
+    }
+    report(offered && usable ? 'ready' : 'unavailable')
   }
   button.on('ready', ({ availablePaymentMethods }) => {
     loaded = true

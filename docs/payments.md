@@ -97,7 +97,7 @@ Return the result of `submit()` and pass on the exact `reviewed` cart that you r
 |---|---|
 | `loading` | Stripe is still loading. |
 | `ready` | A wallet is available. |
-| `unavailable` | The browser has no wallet, or WooCommerce and Stripe count the currency in different units. In express mode, the cart can also be unsuitable. |
+| `unavailable` | The browser has no wallet, the total is zero, or WooCommerce and Stripe count the currency in different units. The last two can change with the cart. In express mode, the cart can also be unsuitable. |
 | `failed` | Stripe did not load, needed longer than 15 seconds or refused an update. |
 
 Before you go live, enable the wallets in Stripe, use trusted HTTPS and register your domain for Apple Pay.

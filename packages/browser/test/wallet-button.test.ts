@@ -268,6 +268,35 @@ describe('express wallet', () => {
     expect(report).toHaveBeenLastCalledWith('ready')
   })
 
+  it.each([
+    ['another unit', money(1785, 'JPY')], ['nothing to pay', money(0)],
+  ])('is unavailable while the cart has %s and works again later', async (_name, total) => {
+    for (const { page, wallet, report, fire, click } of [setup(), expressSetup()]) {
+      await fire('ready', { availablePaymentMethods: { googlePay: true } })
+      page.cart = { ...cartOf(1785), total }
+      wallet?.update()
+      expect(report).toHaveBeenLastCalledWith('unavailable')
+      expect((await click()).reject).toHaveBeenCalled()
+      page.cart = cartOf(1785)
+      wallet?.update()
+      await vi.waitFor(async () => expect((await click()).resolve).toHaveBeenCalled())
+      expect(report).toHaveBeenLastCalledWith('ready')
+    }
+  })
+
+  it.each(['cancel', 'confirm'])('stays ready while the wallet is open and reports a useless cart after %s', async (end) => {
+    for (const { page, wallet, report, fire, click } of [setup(), expressSetup()]) {
+      await fire('ready', { availablePaymentMethods: { googlePay: true } })
+      await click()
+      page.cart = cartOf(0)
+      wallet?.update()
+      // A shop can remove the button now, and that would close the wallet.
+      expect(report).toHaveBeenLastCalledWith('ready')
+      await fire(end, { paymentFailed: vi.fn() })
+      expect(report).toHaveBeenLastCalledWith('unavailable')
+    }
+  })
+
   it('opens again if Stripe never reported that the wallet closed', async () => {
     const { click, confirm, approve } = expressSetup()
     await click()

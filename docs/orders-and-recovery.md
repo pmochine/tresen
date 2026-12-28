@@ -45,6 +45,9 @@ Check the returned outcome. A cancellation request can still return `paid`.
 For an order in the trash, the plugin checks the provider before reporting
 `cancelled`. An order counts as `paid` only if WooCommerce reports a payment
 date and says no payment is needed. So an order with cash on delivery stays `unknown`.
+If the merchant changes the payment method of an order while its Stripe or PayPal
+payment is open, the result stays `unknown`, also after a cancellation. The merchant
+must check the payment at the provider and then set the first payment method again.
 Use `checkout.verify(ref)` to check a specific order. Keep the order key private.
 Use the verified total for the receipt. Amounts are integers in minor units.
 

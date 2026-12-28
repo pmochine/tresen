@@ -618,6 +618,45 @@ describe('recover', () => {
     expect(await cart.add(7, 1)).toMatchObject({ ok: true })
   })
 
+  it.each(['stripe', 'ppcp-gateway'].flatMap((gateway) => ['bacs', ''].flatMap((now) => ['failed', 'cancelled'].map((status) => [gateway, now, status] as const))))(
+    'stays locked if the order of a %s payment now names "%s" and is %s', async (gateway, now, status) => {
+      const { checkout, server, attempt } = setup(locked(gateway, true))
+      server.order = { status, gateway: now, needs_payment: status === 'failed', has_payment_date: false }
+      for (const action of ['recover', 'cancel'] as const) {
+        expect(await finished(checkout[action]())).toEqual({ ok: true, value: { state: 'unknown', orderId: 42 } })
+        expect(await attempt()).toMatchObject({ ref })
+      }
+      // The merchant names the first gateway again, so its provider can answer.
+      server.order = { ...server.order, gateway }
+      expect(await finished(checkout.recover())).toMatchObject({ ok: true, value: { state: status } })
+      expect(server.gatewayCalls).toEqual(['confirm'])
+      expect(await attempt()).toBeUndefined()
+    },
+  )
+
+  it.each([['recover', 'confirm', 'pending'], ['cancel', 'cancel', 'pending'], ['recover', 'confirm', 'failed']] as const)(
+    'stays locked on %s if the answer to %s names another gateway than the %s order before', async (action, question, status) => {
+      const { checkout, server, attempt } = setup(locked('stripe', true))
+      server.order = { status, gateway: 'stripe', needs_payment: true, has_payment_date: false }
+      server.routes[`POST /tresen/order/${question}`] = () => {
+        server.order = { status: 'cancelled', gateway: 'bacs', needs_payment: false, has_payment_date: false }
+        return json({ id: 42, totals: { ...currency, total_price: '1500' }, extra: {}, ...server.order })
+      }
+      expect(await finished(checkout[action]())).toEqual({ ok: true, value: { state: 'unknown', orderId: 42 } })
+      expect(server.gatewayCalls).toEqual([question])
+      expect(await attempt()).toMatchObject({ ref })
+    },
+  )
+
+  it.each([['stripe', 'refunded'], ['', 'failed'], ['', 'cancelled'], ['bacs', 'failed'], ['bacs', 'cancelled']])(
+    'ends a checkout with the gateway "%s" if the order names another one and is %s', async (gateway, status) => {
+      const { checkout, server, attempt } = setup(locked(gateway, true))
+      server.order = { status, gateway: gateway === '' ? 'bacs' : '', needs_payment: false, has_payment_date: false }
+      expect(await finished(checkout.recover())).toMatchObject({ ok: true, value: { state: status } })
+      expect(await attempt()).toBeUndefined()
+    },
+  )
+
   it('verifies a known order', async () => {
     const { checkout, storage, server } = setup(locked('bacs', true))
     expect(await finished(checkout.recover())).toMatchObject({ ok: true, value: { state: 'awaiting-transfer' } })

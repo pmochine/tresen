@@ -41,11 +41,14 @@ export function interpretOrder(order: OrderStatus, gateway?: string): Outcome {
   const unknown: Outcome = { state: 'unknown', orderId: order.id }
 
   if (order.status === 'refunded') return { state: 'refunded', ...verified }
+  const renamed = gateway !== undefined && order.gateway !== gateway
+  // The provider of the attempt can still take the money, but the plugin asks only the gateway of the order.
+  if (renamed && !isChargeless(gateway)) return unknown
   if (order.status === 'failed' || order.status === 'cancelled') {
     // An order with a payment date took money once, so a person has to look at it.
     return order.hasPaymentDate ? unknown : { state: order.status, ...verified }
   }
-  if (gateway !== undefined && order.gateway !== gateway) return unknown
+  if (renamed) return unknown
   if (order.status === 'processing' || order.status === 'completed') {
     // Cash on delivery reaches these states before anybody paid, but then the payment date is missing.
     return order.needsPayment || !order.hasPaymentDate ? unknown : { state: 'paid', ...verified }

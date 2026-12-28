@@ -15,9 +15,16 @@ describe('return from WordPress', () => {
 
   it('remembers the order for a reload, also if the storage is blocked', () => {
     const entries = new Map<string, string>()
-    const area = { getItem: (key: string) => entries.get(key) ?? null, setItem: (key: string, value: string) => { entries.set(key, value) } }
+    const area = { getItem: (key: string) => entries.get(key) ?? null, setItem: (key: string, value: string) => { entries.set(key, value) }, removeItem: (key: string) => { entries.delete(key) } }
     createOrderMemory(() => area).remember({ id: 7, key: 'k' })
     expect(createOrderMemory(() => area).read()).toEqual({ id: 7, key: 'k' })
+
+    // A reload must not bring back an earlier order if the new one does not fit.
+    const full = { ...area, setItem: () => { throw new Error('full') } }
+    const memory = createOrderMemory(() => full)
+    memory.remember({ id: 9, key: 'k' })
+    expect(memory.read()).toEqual({ id: 9, key: 'k' })
+    expect(createOrderMemory(() => full).read()).toBeNull()
 
     const blocked = createOrderMemory(() => { throw new Error('blocked') })
     expect(blocked.read()).toBeNull()

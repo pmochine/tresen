@@ -42,14 +42,14 @@ export function createBrowserStorage(area: Area, locks: Locks | undefined, onOrd
     read: async () => load(),
     async compareAndSet(previous, next) {
       if (!locks) throw new Error('Tresen needs the Web Locks API, which works only on HTTPS and on localhost.')
-      const written = await locks.request(SESSION_LOCK, () => {
+      return locks.request(SESSION_LOCK, () => {
         if ((load()?.revision ?? null) !== (previous?.revision ?? null)) return false
+        // The order belongs to the open attempt, so this tab needs it also if the storage is full.
+        if (next?.attempt?.ref) onOrder(next.attempt.ref)
         if (next) area.setItem(SESSION_KEY, JSON.stringify(next))
         else area.removeItem(SESSION_KEY)
         return true
       })
-      if (written && next?.attempt?.ref) onOrder(next.attempt.ref)
-      return written
     },
   }
 }

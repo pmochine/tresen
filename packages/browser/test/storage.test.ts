@@ -70,7 +70,7 @@ describe('browser storage', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
-  it('reports the order of an attempt only after it is stored', async () => {
+  it('reports the order of an attempt only if the session is current', async () => {
     const { area, locks } = browser()
     const onOrder = vi.fn()
     const storage = createBrowserStorage(area, locks, onOrder)
@@ -79,6 +79,23 @@ describe('browser storage', () => {
     expect(onOrder).not.toHaveBeenCalled()
     await storage.compareAndSet(null, next)
     expect(onOrder).toHaveBeenCalledWith({ id: 7, key: 'k' })
+  })
+
+  it('reports the order to this tab also if the storage is full, but not for an outdated session', async () => {
+    const { area, locks, entries } = browser()
+    const onOrder = vi.fn()
+    const storage = createBrowserStorage({ ...area, setItem: (key, value) => {
+      if (value.includes('"ref"')) throw new DOMException('full', 'QuotaExceededError')
+      area.setItem(key, value)
+    } }, locks, onOrder)
+    const attempt = { id: 'a', revision: 'c', gateway: 'bacs' }
+    await storage.compareAndSet(null, session('1', { attempt }))
+    const next = session('2', { attempt: { ...attempt, ref: { id: 7, key: 'k' } } })
+    expect(await storage.compareAndSet(session('0'), next)).toBe(false)
+    expect(onOrder).not.toHaveBeenCalled()
+    await expect(storage.compareAndSet(session('1', { attempt }), next)).rejects.toThrow('full')
+    expect(onOrder).toHaveBeenCalledExactlyOnceWith({ id: 7, key: 'k' })
+    expect(parseSession(entries.get(SESSION_KEY)!)).toEqual(session('1', { attempt }))
   })
 
   it('ignores a renewed token, so two tabs do not refresh each other forever', () => {

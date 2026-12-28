@@ -11,7 +11,7 @@ const isRef = (value: Partial<OrderRef> | null): value is OrderRef =>
   Number.isSafeInteger(value?.id) && Number(value?.id) > 0 && typeof value?.key === 'string' && value.key !== ''
 
 /** Remembers the last order of this tab, so the confirmation page survives a reload. */
-export function createOrderMemory(area: () => Pick<Storage, 'getItem' | 'setItem'>): OrderMemory {
+export function createOrderMemory(area: () => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>): OrderMemory {
   let current: OrderRef | null = null
   return {
     read() {
@@ -26,9 +26,12 @@ export function createOrderMemory(area: () => Pick<Storage, 'getItem' | 'setItem
     remember(ref) {
       current = { id: ref.id, key: ref.key }
       try {
-        area().setItem(ORDER_KEY, JSON.stringify(current))
+        const tab = area()
+        // If the new order does not fit, a reload must not show an earlier one.
+        tab.removeItem(ORDER_KEY)
+        tab.setItem(ORDER_KEY, JSON.stringify(current))
       } catch {
-        // A browser can block the storage. Then the order is known until the next reload.
+        // The storage can be full or blocked. Then the order is known until the next reload.
       }
     },
   }

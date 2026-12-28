@@ -10,6 +10,7 @@ The npm packages and the WordPress plugin always have the same version.
 - Fixed: an order could use a shipping rate that another tab chose at the same price. Now `submit()` asks again. `reviewed` also needs `rates`, so pass the whole cart.
 - Fixed: in express mode, a late reply for an earlier address removed the state from the current shipping address.
 - Fixed: the wallet stayed `ready` after the cart changed to a total that Stripe cannot charge, and a click did nothing. Now it reports `unavailable` until the cart fits again.
+- Fixed: if the browser storage was full, the confirmation page could show an earlier order of the same tab.
 
 ## 0.1.0-alpha.1
 

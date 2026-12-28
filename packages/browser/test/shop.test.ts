@@ -1,6 +1,8 @@
 import type { Cart, CheckoutInput, CheckoutState, Client, Outcome, Result, Session, TresenError } from '@tresen/core'
 import { describe, expect, it, vi } from 'vitest'
+import { createOrderMemory } from '../src/order-ref.ts'
 import { createShop, createStore, INITIAL_STATE } from '../src/shop.ts'
+import { createBrowserStorage } from '../src/storage.ts'
 
 const cart = (revision: string) => ({ revision, items: [] }) as unknown as Cart
 const good = <T>(value: T): Result<T> => ({ ok: true, value })
@@ -118,6 +120,39 @@ describe('shop', () => {
     expect(checkout.verify).toHaveBeenCalledWith({ id: 7, key: 'k' })
     expect(checkout.recover).not.toHaveBeenCalled()
     expect(shop.get().checkout.open).toBe(true)
+  })
+
+  it('shows the new order and not an earlier one if the storage is full', async () => {
+    const area = () => {
+      const entries = new Map<string, string>()
+      return {
+        getItem: (key: string) => entries.get(key) ?? null,
+        setItem: (key: string, value: string) => { entries.set(key, value) },
+        removeItem: (key: string) => { entries.delete(key) },
+      }
+    }
+    const [tab, shared] = [area(), area()]
+    const orders = createOrderMemory(() => tab)
+    orders.remember({ id: 7, key: 'earlier' })
+    const locks = { request: async (_name: string, task: () => unknown) => task() } as unknown as LockManager
+    const storage = createBrowserStorage({ ...shared, setItem: (key, value) => {
+      if (value.includes('"ref"')) throw new Error('full')
+      shared.setItem(key, value)
+    } }, locks, orders.remember)
+    const session = { ...stored, attempt: { id: 'a', revision: 'c', gateway: 'bacs' } }
+    const { checkout } = setup()
+    // Core goes on without the saved reference and ends the session after the check.
+    checkout.submit.mockImplementationOnce(async () => {
+      await storage.compareAndSet(null, session)
+      const next = { ...session, revision: '2', attempt: { ...session.attempt, ref: { id: 8, key: 'new' } } }
+      await storage.compareAndSet(session, next).catch(() => undefined)
+      await storage.compareAndSet(session, null)
+      return good({ state: 'check-email' })
+    })
+    const shop = createStore({ client: { cart: {}, checkout } as unknown as Client, orders, storage })
+    await shop.checkout.submit(order())
+    await shop.order.load()
+    expect(checkout.verify).toHaveBeenCalledExactlyOnceWith({ id: 8, key: 'new' })
   })
 
   it('asks for the remembered order only', async () => {

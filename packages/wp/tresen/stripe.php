@@ -241,18 +241,19 @@ function watch_stripe(string $attempt): void
 {
     $pays = static fn(array $arguments, string $url): bool =>
         ($arguments['method'] ?? '') === 'POST' && str_starts_with($url, 'https://api.stripe.com/v1/payment_intents');
+    $unanswered = 0;
     // The note comes before the request, because the server can stop while it waits.
-    add_filter('http_request_args', static function (array $arguments, string $url) use ($attempt, $pays): array {
+    add_filter('http_request_args', static function (array $arguments, string $url) use ($attempt, $pays, &$unanswered): array {
         if ($pays($arguments, $url)) {
+            $unanswered++;
             move_attempt($attempt, 'started', 'asking');
         }
         return $arguments;
     }, 10, 2);
-    add_action('http_api_debug', static function (mixed $response, string $context, string $class, array $arguments, string $url) use ($attempt, $pays): void {
-        if ($pays($arguments, $url)) {
-            $clear = !is_wp_error($response) && (int) wp_remote_retrieve_response_code($response) < 500
-                && is_object(json_decode(wp_remote_retrieve_body($response)));
-            $clear ? move_attempt($attempt, 'asking', 'started') : move_attempt($attempt, 'started', 'asking');
+    add_action('http_api_debug', static function (mixed $response, string $context, string $class, array $arguments, string $url) use ($attempt, $pays, &$unanswered): void {
+        // A later answer says nothing about an earlier request that got none.
+        if ($pays($arguments, $url) && is_clear_answer($response) && --$unanswered === 0) {
+            move_attempt($attempt, 'asking', 'started');
         }
     }, 10, 5);
     // The gateway compares the money after 3D Secure and in webhooks, but not here. It calls this
@@ -262,6 +263,18 @@ function watch_stripe(string $attempt): void
             hold_other_money($order, $charge);
         }
     }, 10, 2);
+}
+
+/** A proxy can replace the answer after Stripe took the money, so a success must contain a payment. */
+function is_clear_answer(mixed $response): bool
+{
+    $status = is_wp_error($response) ? 0 : (int) wp_remote_retrieve_response_code($response);
+    $body = $status === 0 ? null : json_decode(wp_remote_retrieve_body($response));
+    if (!is_object($body)) {
+        return false;
+    }
+    return ($status >= 400 && $status < 500)
+        || ($status >= 200 && $status < 300 && is_string($body->status ?? null) && is_string($body->id ?? null) && str_starts_with($body->id, 'pi_'));
 }
 
 function stripe_intent(string $id): object

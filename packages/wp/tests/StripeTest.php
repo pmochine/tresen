@@ -10,6 +10,7 @@ use PHPUnit\Framework\TestCase;
 use function Tresen\attach_order;
 use function Tresen\claim_attempt;
 use function Tresen\finish_attempt;
+use function Tresen\read_attempt;
 use function Tresen\register_payments;
 use function Tresen\register_stripe;
 use function Tresen\watch_stripe;
@@ -340,9 +341,56 @@ final class StripeTest extends TestCase
         yield 'server error' => [['status' => 500, 'body' => '{}'], 'POST', $url, 503];
         yield 'empty' => [['status' => 200, 'body' => ''], 'POST', "{$url}/pi_1/confirm", 503];
         yield 'cut off' => [['status' => 200, 'body' => '{"id":'], 'POST', $url, 503];
+        yield 'no payment in it' => [['status' => 200, 'body' => '{}'], 'POST', $url, 503];
+        yield 'no status' => [['status' => 200, 'body' => '{"id":"pi_1"}'], 'POST', $url, 503];
+        yield 'another object' => [['status' => 200, 'body' => '{"id":"cus_1","status":"active"}'], 'POST', $url, 503];
+        yield 'a payment' => [['status' => 200, 'body' => '{"id":"pi_1","status":"requires_action"}'], 'POST', $url, 200];
+        yield 'refused' => [['status' => 409, 'body' => '{"error":{"code":"lock_timeout"}}'], 'POST', $url, 200];
         yield 'declined' => [['status' => 402, 'body' => '{}'], 'POST', $url, 200];
         yield 'only a question' => [new WP_Error('http_request_failed'), 'GET', $url, 200];
         yield 'another service' => [new WP_Error('http_request_failed'), 'POST', 'https://example.com/', 200];
+    }
+
+    #[DataProvider('laterAnswers')]
+    public function test_a_later_answer_does_not_explain_a_lost_one(?WP_Error $lost, array $later): void
+    {
+        $url = 'https://api.stripe.com/v1/payment_intents';
+        $post = ['method' => 'POST'];
+        claim_attempt(self::ID, 'started');
+        attach_order(self::ID, 7);
+        Fake::$orders[7]->update_meta_data('_tresen_attempt', self::ID);
+        watch_stripe(self::ID);
+        apply_filters('http_request_args', $post, $url);
+        $lost === null || do_action('http_api_debug', $lost, 'response', '', $post, $url);
+        foreach ([1, 2] as $_) {
+            apply_filters('http_request_args', $post, $url);
+            do_action('http_api_debug', $later, 'response', '', $post, $url);
+        }
+        finish_attempt(self::ID);
+        WC_Stripe_Order_Helper::$intent = null;
+        self::assertSame(503, $this->call('cancel')->status);
+        self::assertSame([], WC_Stripe_API::$requests);
+    }
+
+    public static function laterAnswers(): iterable
+    {
+        $refused = ['status' => 409, 'body' => '{"error":{"code":"idempotency_key_in_use"}}'];
+        yield 'timeout, then a refusal' => [new WP_Error('http_request_failed'), $refused];
+        yield 'timeout, then a payment' => [new WP_Error('http_request_failed'), ['status' => 200, 'body' => '{"id":"pi_1","status":"requires_payment_method"}']];
+        yield 'nothing, then a refusal' => [null, $refused];
+    }
+
+    public function test_clear_answers_leave_no_doubt(): void
+    {
+        $url = 'https://api.stripe.com/v1/payment_intents';
+        claim_attempt(self::ID, 'started');
+        watch_stripe(self::ID);
+        foreach ([1, 2] as $_) {
+            apply_filters('http_request_args', ['method' => 'POST'], $url);
+            self::assertSame('asking', read_attempt(self::ID)['state']);
+            do_action('http_api_debug', ['status' => 400, 'body' => '{"error":{}}'], 'response', '', ['method' => 'POST'], $url);
+            self::assertSame('started', read_attempt(self::ID)['state']);
+        }
     }
 
     /** The gateway reports a charge before it changes the order. */

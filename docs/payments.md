@@ -151,6 +151,7 @@ A plugin that changes the amount for Stripe but not the order total, for example
 
 - After a lost connection, the plugin waits 60 seconds before it trusts that Stripe has no payment. During this time the cart stays locked.
 - Stripe documents no upper limit for how late a payment can appear in its list. In our tests it took less than a second.
+- The clock of your WordPress server must be right. The plugin looks only at Stripe payments that started after the order, with a tolerance of ten minutes. If the clock runs more than ten minutes ahead, the plugin can miss a payment, and the customer could pay again.
 - If a saved payment belongs to another Stripe account, the cart stays locked until the merchant looks at the order.
 - Keep the Stripe webhooks working. The gateway needs them to refund a payment that arrives after a cancellation.
 

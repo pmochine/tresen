@@ -12,6 +12,7 @@ use RuntimeException;
 use Throwable;
 use WC_Order;
 use WP_Error;
+use WooCommerce\PayPalCommerce\ApiClient\Entity\Money;
 use WooCommerce\PayPalCommerce\PPCP;
 
 const PAYPAL_GATEWAY = 'ppcp-gateway';
@@ -23,6 +24,7 @@ const PAYPAL_UNSETTLED = [...UNPAID, 'cancelled', 'trash'];
 /** The ID of an attempt has no underscore, so nobody can read these entries through the attempt route. */
 const PAYPAL_TICKET = 'paypal_';
 const PAYPAL_CAPTURE = '~/v2/checkout/orders/([A-Z0-9]+)/(?:capture|authorize)/?(?:\?.*)?$~D';
+const PAYPAL_ORDER = '~/v2/checkout/orders/([A-Z0-9]+)(?:/capture)?$~D';
 
 /**
  * PayPal cannot end an order that nobody paid, so an old PayPal tab can pay for a cancelled
@@ -54,12 +56,29 @@ function register_paypal(?string $return_url): void
         }
     });
     add_filter('pre_http_request', guard_capture(...), PHP_INT_MAX, 3);
-    add_action('http_api_debug', static function (mixed $response, string $context, string $class, array $arguments, string $url): void {
+    $captured = [];
+    add_action('http_api_debug', static function (mixed $response, string $context, string $class, array $arguments, string $url) use (&$captured): void {
+        $money = preg_match(PAYPAL_ORDER, $url, $match) === 1 ? captured_money($response) : null;
+        if ($money !== null) {
+            $captured[$match[1]] = $money;
+        }
         $id = captured_order($arguments, $url);
         if ($id !== null) {
             move_attempt(PAYPAL_TICKET . $id, 'asking', capture_state($response));
         }
     }, 10, 5);
+    // After its own capture, the gateway completes the order and does not compare the money. This
+    // filter runs with the same order object before the order changes, so nobody sees it as paid.
+    add_filter('woocommerce_valid_order_statuses_for_payment_complete', static function (mixed $statuses, ?WC_Order $order = null) use (&$captured): mixed {
+        if ($order !== null && !is_held($order) && $order->has_status($statuses)) {
+            foreach (paypal_tickets($order) as $id) {
+                if (isset($captured[$id]) && hold_other_capture($order, ...$captured[$id])) {
+                    return [];
+                }
+            }
+        }
+        return $statuses;
+    }, PHP_INT_MAX, 2);
     add_filter('woocommerce_paypal_payments_before_order_process', process_paypal(...), PHP_INT_MAX, 3);
     // A new request can use another amount or another gateway, so the old approval must end first.
     add_action('woocommerce_store_api_checkout_update_order_from_request', static function (WC_Order $order): void {
@@ -265,6 +284,28 @@ function is_declined(mixed $body): bool
 {
     $captures = $body['purchase_units'][0]['payments']['captures'] ?? [];
     return $captures !== [] && array_filter($captures, static fn(array $capture): bool => ($capture['status'] ?? '') !== 'DECLINED') === [];
+}
+
+/** @return null|array{string, string} The amount and the currency of the first capture. The gateway reads only this one. */
+function captured_money(mixed $response): ?array
+{
+    $body = is_wp_error($response) ? null : json_decode(wp_remote_retrieve_body($response), true);
+    $capture = $body['purchase_units'][0]['payments']['captures'][0] ?? null;
+    return $capture === null ? null : [(string) ($capture['amount']['value'] ?? ''), (string) ($capture['amount']['currency_code'] ?? '')];
+}
+
+/** Puts the order on hold if PayPal captured other money than the order asks for. */
+function hold_other_capture(WC_Order $order, string $value, string $currency): bool
+{
+    // The gateway rounds some currencies, so its own class must write both amounts.
+    $write = static fn(string $amount, string $currency): string => (new Money((float) $amount, $currency))->value_str() . " {$currency}";
+    $total = $write((string) $order->get_total(), $order->get_currency());
+    $money = $value === '' || $currency === '' ? 'an unknown amount' : $write($value, $currency);
+    if ($money === $total) {
+        return false;
+    }
+    hold_order($order, 'PayPal', $money, $total);
+    return true;
 }
 
 /** Marks the order as paid if PayPal has the money. A failed order also loses its open approvals. */

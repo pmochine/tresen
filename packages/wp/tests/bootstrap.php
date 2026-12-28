@@ -71,6 +71,14 @@ class WC_Order
     public function get_payment_method(): string { return $this->gateway; }
     public function has_status(string|array $status): bool { return in_array($this->get_status(), (array) $status, true); }
     public function update_status(string $status, string $note = ''): void { $this->saved ? $this->saved->update_status($status) : $this->status = $status; }
+    /** Like the real method: the filter gets this object, and an empty list stops the payment. */
+    public function payment_complete(): void
+    {
+        if ($this->has_status(apply_filters('woocommerce_valid_order_statuses_for_payment_complete', ['on-hold', 'pending', 'failed', 'cancelled'], $this))) {
+            $this->date_paid ??= new DateTimeImmutable();
+            $this->update_status('processing');
+        }
+    }
     public function save(): void {}
     public function save_meta_data(): void {}
     public function read_meta_data(bool $force): void {}

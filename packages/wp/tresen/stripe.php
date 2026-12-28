@@ -13,7 +13,6 @@ use WC_Stripe_Helper;
 use WC_Stripe_Order_Helper;
 
 const INTENT_MARK = 'tresen_order';
-const HELD_META = '_tresen_other_money';
 /** The clocks of Stripe and of this server can differ, in seconds. */
 const CLOCK_TOLERANCE = 600;
 /** A busy shop can have more payments than this. Then nobody can say that a payment is missing. */
@@ -29,8 +28,7 @@ function register_stripe(): void
 {
     // Finds the payments of an order at Stripe, even if the gateway could not save them.
     add_filter('wc_stripe_intent_metadata', static fn(array $metadata, WC_Order $order): array => [...$metadata, INTENT_MARK => intent_mark($order)], 10, 2);
-    // A later webhook of the gateway must not accept other money. Only the merchant can do that.
-    add_filter('woocommerce_valid_order_statuses_for_payment_complete', static fn(mixed $statuses, ?WC_Order $order = null): mixed => is_held($order) ? [] : $statuses, PHP_INT_MAX, 2);
+    // An approved review must not accept other money. Only the merchant can do that.
     add_filter('wc_stripe_webhook_review_change_order_status', static fn(mixed $change, ?WC_Order $order = null): mixed => is_held($order) ? false : $change, PHP_INT_MAX, 2);
 }
 
@@ -226,14 +224,7 @@ function hold_other_money(WC_Order $order, object $charge): void
     $money = is_int($amount) && $reported !== '' ? WC_Stripe_Helper::get_woocommerce_amount_from_stripe_amount($amount, $reported) . " {$reported}" : 'an unknown amount';
     $total = WC_Stripe_Helper::get_woocommerce_amount_from_stripe_amount($expected, $currency) . " {$currency}";
     $reserved = ($charge->captured ?? false) ? '' : ' The money is only reserved, and this step captures the order total.';
-    $order->add_order_note("Tresen: Stripe reports {$money}, but this order asks for {$total}. Check the payment at Stripe. To accept the order, change its status to \"Processing\".{$reserved}");
-    $order->update_meta_data(HELD_META, 'yes');
-    $order->update_status('on-hold');
-}
-
-function is_held(?WC_Order $order): bool
-{
-    return $order !== null && $order->has_status('on-hold') && $order->get_meta(HELD_META) === 'yes';
+    hold_order($order, 'Stripe', $money, $total, $reserved);
 }
 
 /** Watches the payment during a checkout: does Stripe still owe an answer, and does it have the right money? */

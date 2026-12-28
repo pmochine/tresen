@@ -147,6 +147,8 @@ Webhooks and an approved review in Stripe do not change such an order. If the mo
 
 A plugin that changes the amount for Stripe but not the order total, for example for a deposit, also puts every order on hold.
 
+For PayPal, the same rule applies to the money that the plugin captures after the approval. The order goes on hold with a private note, and only the merchant can accept it.
+
 ## Known limits with Stripe
 
 - After a lost connection, the plugin waits 60 seconds before it trusts that Stripe has no payment. During this time the cart stays locked.

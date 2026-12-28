@@ -2,6 +2,21 @@
 
 declare(strict_types=1);
 
+namespace WooCommerce\PayPalCommerce\ApiClient\Entity {
+    /** The gateway writes every amount in this way before it sends or compares it. */
+    final class Money
+    {
+        public function __construct(private float $value, private string $currency)
+        {
+        }
+
+        public function value_str(): string
+        {
+            return in_array($this->currency, ['HUF', 'JPY', 'TWD'], true) ? (string) round($this->value) : number_format($this->value, 2, '.', '');
+        }
+    }
+}
+
 namespace WooCommerce\PayPalCommerce {
     final class PPCP
     {

@@ -31,6 +31,13 @@ final class PayPalTest extends TestCase
         register_payments();
         Tresen\register_status();
         do_action('rest_api_init');
+        $this->setUpTicket();
+    }
+
+    private function setUpTicket(): void
+    {
+        $GLOBALS['wpdb']->query('DELETE FROM wp_options');
+        Fake::$orders[7]->update_status('pending');
         issue_ticket(7, self::ID, Fake::$orders[7]->get_meta('_tresen_attempt'));
     }
 
@@ -395,6 +402,71 @@ final class PayPalTest extends TestCase
         yield [429, '', 'doubtful'];
         yield [500, '', 'doubtful'];
         yield [0, '', 'doubtful'];
+    }
+
+    /**
+     * What the gateway does after the approval: it captures the money, reads the first capture in
+     * the answer and completes the order. If PayPal has the money already, it reads the order.
+     */
+    private function pay(?array $amount, bool $before = false, string $total = '19.99', string $currency = 'EUR'): WC_Order
+    {
+        $order = Fake::$orders[7] = new WC_Order(status: 'pending', total: $total, meta: ['_tresen_attempt' => Fake::$orders[7]->get_meta('_tresen_attempt'), '_tresen_paypal' => [self::ID]], gateway: 'ppcp-gateway', currency: $currency);
+        $answer = ['status' => $before ? 200 : 201, 'body' => json_encode(['purchase_units' => [['payments' => ['captures' => [['status' => 'COMPLETED', 'amount' => $amount]]]]]])];
+        self::assertFalse($this->capture());
+        $this->answer($before ? ['status' => 422, 'body' => '{"details":[{"issue":"ORDER_ALREADY_CAPTURED"}]}'] : $answer);
+        $before && do_action('http_api_debug', $answer, 'response', 'Requests', ['method' => 'GET'], str_replace('/capture', '', self::CAPTURE));
+        $order->payment_complete();
+        return $order;
+    }
+
+    #[DataProvider('rightMoney')]
+    public function test_accepts_the_right_money(string $value, string $total, string $currency): void
+    {
+        foreach ([false, true] as $before) {
+            $order = $this->pay(['value' => $value, 'currency_code' => $currency], $before, $total, $currency);
+            self::assertSame(['processing', []], [$order->get_status(), $order->notes]);
+            $this->setUpTicket();
+        }
+    }
+
+    public static function rightMoney(): iterable
+    {
+        yield ['19.99', '19.99', 'EUR'];
+        yield 'no decimals' => ['1999', '1999.00', 'JPY'];
+        yield 'rounded by the gateway' => ['2000', '1999.60', 'HUF'];
+    }
+
+    #[DataProvider('otherMoney')]
+    public function test_holds_an_order_with_other_money(?array $amount, bool $before, string $reported): void
+    {
+        $order = $this->pay($amount, $before);
+        self::assertSame(['on-hold', null], [$order->get_status(), $order->get_date_paid()]);
+        self::assertCount(1, $order->notes);
+        self::assertStringContainsString("PayPal reports {$reported}, but this order asks for 19.99 EUR", $order->notes[0]);
+        // A webhook reports the capture again. Only the merchant can accept the money.
+        $order->payment_complete();
+        self::assertSame(['on-hold', 1], [$order->get_status(), count($order->notes)]);
+        self::assertSame('on-hold', $this->call('confirm')->data['status']);
+        $order->update_status('processing');
+        $order->payment_complete();
+        self::assertSame(['processing', 1], [$order->get_status(), count($order->notes)]);
+    }
+
+    public static function otherMoney(): iterable
+    {
+        yield 'lower' => [['value' => '1.00', 'currency_code' => 'EUR'], false, '1.00 EUR'];
+        yield 'higher' => [['value' => '20.00', 'currency_code' => 'EUR'], false, '20.00 EUR'];
+        yield 'another currency' => [['value' => '19.99', 'currency_code' => 'USD'], false, '19.99 USD'];
+        yield 'captured before' => [['value' => '1.00', 'currency_code' => 'EUR'], true, '1.00 EUR'];
+        yield 'no amount' => [null, false, 'an unknown amount'];
+    }
+
+    public function test_compares_only_the_money_of_this_order(): void
+    {
+        $this->pay(['value' => '1.00', 'currency_code' => 'EUR']);
+        $other = new WC_Order(id: 8, status: 'pending', gateway: 'ppcp-gateway');
+        $other->payment_complete();
+        self::assertSame('processing', $other->get_status());
     }
 
     #[DataProvider('lostAnswers')]

@@ -20,6 +20,14 @@ function register_payments(): void
     }, PHP_INT_MAX, 2);
     // A later webhook of the gateway must not accept other money. Only the merchant can do that.
     add_filter('woocommerce_valid_order_statuses_for_payment_complete', static fn(mixed $statuses, ?WC_Order $order = null): mixed => is_held($order) ? [] : $statuses, PHP_INT_MAX, 2);
+    // After another decision, the note about other money must not block the next payment. A cancelled
+    // order keeps it, because a merchant can restore the order without a look at the old payment.
+    add_action('woocommerce_order_status_changed', static function (int $id, string $from, string $to, WC_Order $order): void {
+        if (!in_array($to, ['on-hold', 'cancelled'], true) && $order->get_meta(HELD_META) !== '') {
+            $order->delete_meta_data(HELD_META);
+            $order->save_meta_data();
+        }
+    }, 10, 4);
     add_action('rest_api_init', static function (): void {
         foreach (['confirm' => confirm_payment(...), 'cancel' => cancel_payment(...)] as $name => $action) {
             register_rest_route('tresen/v1', "/order/{$name}", [

@@ -17,6 +17,7 @@ The npm packages and the WordPress plugin always have the same version.
 - Fixed in the WordPress plugin: if PayPal reported a captured payment and later showed the order only as approved, `cancel()` opened the cart. Now it stays locked until PayPal shows the capture. If PayPal showed the capture once and the order stayed unpaid, for example after a partial refund, the cart also stays locked.
 - Fixed in the WordPress plugin: a customer who came back after 30 days could hear that a paid order was never placed. The plugin now remembers every checkout request that placed an order.
 - Fixed in the WordPress plugin: if PayPal captured another amount or currency, the order still counted as paid. Now the order goes on hold with a private note, and the merchant decides.
+- Fixed in the WordPress plugin: after an order was on hold because of other money and the merchant opened it again, a later payment or review could stay blocked.
 
 ## 0.1.0-alpha.1
 

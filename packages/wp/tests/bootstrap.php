@@ -70,7 +70,12 @@ class WC_Order
     public function add_order_note(string $note): void { $this->notes[] = $note; }
     public function get_payment_method(): string { return $this->gateway; }
     public function has_status(string|array $status): bool { return in_array($this->get_status(), (array) $status, true); }
-    public function update_status(string $status, string $note = ''): void { $this->saved ? $this->saved->update_status($status) : $this->status = $status; }
+    public function update_status(string $status, string $note = ''): void { $this->saved ? $this->saved->update_status($status) : $this->change_status($status); }
+    private function change_status(string $status): void
+    {
+        [$before, $this->status] = [$this->status, $status];
+        $before === $status || do_action('woocommerce_order_status_changed', $this->id, $before, $status, $this);
+    }
     /** Like the real method: the filter gets this object, and an empty list stops the payment. */
     public function payment_complete(): void
     {

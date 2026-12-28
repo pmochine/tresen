@@ -476,18 +476,42 @@ final class StripeTest extends TestCase
         }
     }
 
+    /** What a webhook and an approved review may do with this order. */
+    private function allowed(WC_Order $order, bool $change = true): array
+    {
+        return [
+            apply_filters('woocommerce_valid_order_statuses_for_payment_complete', ['on-hold', 'pending'], $order),
+            apply_filters('wc_stripe_webhook_review_change_order_status', $change, $order),
+        ];
+    }
+
     public function test_only_the_merchant_accepts_other_money(): void
     {
         $order = $this->charge(['captured' => true, 'amount' => 100, 'currency' => 'eur']);
-        $payable = static fn(): array => apply_filters('woocommerce_valid_order_statuses_for_payment_complete', ['on-hold', 'pending'], $order);
-        $reviewed = static fn(bool $change): bool => apply_filters('wc_stripe_webhook_review_change_order_status', $change, $order);
-        self::assertSame([[], false], [$payable(), $reviewed(true)]);
-        // The merchant opens the order for another payment.
-        $order->update_status('pending');
-        self::assertSame([['on-hold', 'pending'], true, false], [$payable(), $reviewed(true), $reviewed(false)]);
-        // Other reasons for "on-hold" stay as they are.
-        $order = new WC_Order(status: 'on-hold', gateway: 'stripe');
-        self::assertSame([['on-hold', 'pending'], true], [$payable(), $reviewed(true)]);
+        self::assertSame([[], false], $this->allowed($order));
+        // Another order that is on hold for its own reason stays as it is.
+        $other = new WC_Order(id: 8, status: 'on-hold', gateway: 'stripe');
+        self::assertSame([['on-hold', 'pending'], true], $this->allowed($other));
+        self::assertSame([['on-hold', 'pending'], false], $this->allowed($other, false));
+    }
+
+    #[DataProvider('laterStatuses')]
+    public function test_forgets_other_money_after_the_merchant_decided(string $status, bool $held): void
+    {
+        $order = $this->charge(['captured' => true, 'amount' => 100, 'currency' => 'eur']);
+        $order->update_status($status);
+        self::assertSame([['on-hold', 'pending'], true], $this->allowed($order));
+        // Later, the same order goes on hold for another reason.
+        $order->update_status('on-hold');
+        self::assertSame($held ? [[], false] : [['on-hold', 'pending'], true], $this->allowed($order));
+    }
+
+    public static function laterStatuses(): iterable
+    {
+        yield 'opened for another payment' => ['pending', false];
+        yield 'accepted' => ['processing', false];
+        yield 'failed later' => ['failed', false];
+        yield 'cancelled, then restored' => ['cancelled', true];
     }
 
     public function test_keeps_unpaid_orders_that_stripe_could_have_charged(): void

@@ -23,6 +23,14 @@ add_action('rest_api_init', static function (): void {
             if (isset($body['trash'])) {
                 wc_get_order($body['trash'])->delete(false);
             }
+            if (isset($body['coupon'])) {
+                $coupon = new WC_Coupon();
+                $coupon->set_code($body['coupon']);
+                $coupon->set_discount_type('percent');
+                $coupon->set_amount('10');
+                $coupon->set_usage_limit(1);
+                $coupon->save();
+            }
             if (array_key_exists('fault', $body)) {
                 update_option('tresen_fixture_fault', $body['fault']);
             }
@@ -150,6 +158,15 @@ add_action('woocommerce_store_api_checkout_update_order_from_request', static fu
     if (get_option('tresen_fixture_fault') === 'closed-meanwhile') {
         global $wpdb;
         $wpdb->query("UPDATE {$wpdb->options} SET option_value = REPLACE(option_value, '|started|0', '|closed|0') WHERE option_name LIKE 'tresen_attempt_%'");
+    }
+});
+
+// Another order uses the last coupon between the cart check and the coupon reservation.
+add_action('woocommerce_store_api_checkout_update_order_from_request', static function (WC_Order $order): void {
+    if (get_option('tresen_fixture_fault') === 'coupon-meanwhile') {
+        foreach ($order->get_coupon_codes() as $code) {
+            (new WC_Coupon($code))->increase_usage_count();
+        }
     }
 });
 

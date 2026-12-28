@@ -160,6 +160,38 @@ describe('bank transfer', () => {
     expect((await storage.read())?.attempt).toBeUndefined()
   })
 
+  it.each([
+    { moment: 'before the checkout', code: 'cart-changed' },
+    { moment: 'before the request arrives', code: 'woocommerce_rest_cart_coupon_error' },
+    { moment: 'after the cart check', code: 'woocommerce_rest_coupon_reserve_failed' },
+  ])('asks for a new review if another guest used the last coupon $moment', async ({ moment, code }) => {
+    const coupon = `last-${crypto.randomUUID()}`
+    await control({ coupon })
+    const { submit, cart, storage, network, reviewed } = await filled()
+    const discounted = value(await cart.applyCoupon(coupon))
+    expect(discounted.total.amount).toBeLessThan(reviewed.total.amount)
+    const other = await filled()
+    const last = value(await other.cart.applyCoupon(coupon))
+    const useCoupon = async () => expect(value(await other.submit(last)).state).toBe('awaiting-transfer')
+    if (moment === 'before the checkout') await useCoupon()
+    if (moment === 'after the cart check') await control({ fault: 'coupon-meanwhile' })
+    network.intercept = async (method, path, send) => {
+      if (isCheckout(method, path) && moment === 'before the request arrives') await useCoupon()
+      return send()
+    }
+    const before = await control()
+    expect(await submit(discounted)).toMatchObject({ ok: false, error: { code } })
+    network.intercept = (_method, _path, send) => send()
+    expect(await control({ fault: '' })).toHaveLength(before.length + (moment === 'before the request arrives' ? 1 : 0))
+    expect((await storage.read())?.attempt).toBeUndefined()
+
+    // The old review does not cover the higher price.
+    expect(await submit(discounted)).toMatchObject({ ok: false, error: { code: 'cart-changed', delivery: 'not-sent' } })
+    const full = value(await cart.get())
+    expect(full).toMatchObject({ coupons: [], total: reviewed.total })
+    expect(value(await submit(full))).toMatchObject({ state: 'awaiting-transfer', total: reviewed.total })
+  })
+
   it('names the wrong field and allows another try', async () => {
     const { checkout, customer, reviewed, submit } = await filled()
     const wrong = { ...customer, billing: { ...customer.billing, email: 'no email' } }

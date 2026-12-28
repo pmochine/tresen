@@ -10,9 +10,9 @@ use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStoreMeta;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use RuntimeException;
 use Throwable;
+use UnexpectedValueException;
 use WC_Order;
 use WP_Error;
-use WooCommerce\PayPalCommerce\ApiClient\Entity\Money;
 use WooCommerce\PayPalCommerce\PPCP;
 
 const PAYPAL_GATEWAY = 'ppcp-gateway';
@@ -306,15 +306,30 @@ function captured_money(mixed $response): ?array
 /** Puts the order on hold if PayPal captured other money than the order asks for. */
 function hold_other_capture(WC_Order $order, string $value, string $currency): bool
 {
-    // The gateway rounds some currencies, so its own class must write both amounts.
-    $write = static fn(string $amount, string $currency): string => (new Money((float) $amount, $currency))->value_str() . " {$currency}";
-    $total = $write((string) $order->get_total(), $order->get_currency());
-    $money = $value === '' || $currency === '' ? 'an unknown amount' : $write($value, $currency);
-    if ($money === $total) {
+    $total = paypal_amount((string) $order->get_total(), $order->get_currency());
+    $money = paypal_amount($value, $currency);
+    if ($money !== null && $money === $total) {
         return false;
     }
-    hold_order($order, 'PayPal', $money, $total);
+    hold_order($order, 'PayPal', $money ?? 'an unknown amount', $total ?? 'an unknown amount');
     return true;
+}
+
+/** Writes an amount in the units that PayPal uses, for example "19.99 EUR". Returns null if it is not clear. */
+function paypal_amount(string $amount, string $currency): ?string
+{
+    // PayPal takes these currencies only without decimals, so the gateway rounds the total of the order.
+    $decimals = in_array($currency, ['HUF', 'JPY', 'TWD'], true) ? 0 : 2;
+    try {
+        $units = minor_units($amount, $decimals);
+    } catch (UnexpectedValueException) {
+        return null;
+    }
+    return match (true) {
+        $currency === '' => null,
+        $decimals === 0 => "{$units} {$currency}",
+        default => substr_replace(str_pad($units, 3, '0', STR_PAD_LEFT), '.', -2, 0) . " {$currency}",
+    };
 }
 
 /** Marks the order as paid if PayPal has the money. A failed order also loses its open approvals. */

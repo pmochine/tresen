@@ -434,6 +434,9 @@ final class PayPalTest extends TestCase
         yield ['19.99', '19.99', 'EUR'];
         yield 'no decimals' => ['1999', '1999.00', 'JPY'];
         yield 'rounded by the gateway' => ['2000', '1999.60', 'HUF'];
+        yield 'written with decimals' => ['2000.00', '1999.60', 'TWD'];
+        yield 'more decimals in the shop' => ['20.00', '19.995', 'EUR'];
+        yield 'more than a float can hold' => ['90071992547409.93', '90071992547409.93', 'EUR'];
     }
 
     #[DataProvider('otherMoney')]
@@ -459,6 +462,8 @@ final class PayPalTest extends TestCase
         yield 'another currency' => [['value' => '19.99', 'currency_code' => 'USD'], false, '19.99 USD'];
         yield 'captured before' => [['value' => '1.00', 'currency_code' => 'EUR'], true, '1.00 EUR'];
         yield 'no amount' => [null, false, 'an unknown amount'];
+        yield 'no number' => [['value' => '1e3', 'currency_code' => 'EUR'], false, 'an unknown amount'];
+        yield 'negative' => [['value' => '-19.99', 'currency_code' => 'EUR'], false, 'an unknown amount'];
     }
 
     #[DataProvider('captureAddresses')]

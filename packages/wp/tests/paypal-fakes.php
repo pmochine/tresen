@@ -30,6 +30,8 @@ namespace WooCommerce\PayPalCommerce {
         public static ?\Closure $process = null;
         /** Runs while the gateway asks PayPal for the order. */
         public static ?\Closure $reading = null;
+        /** Runs before the gateway writes the payment into the order. */
+        public static ?\Closure $settling = null;
 
         public function process(\WC_Order $order): void
         {
@@ -58,6 +60,7 @@ namespace WooCommerce\PayPalCommerce {
         public function process_captured_and_authorized(\WC_Order $order, object $paypal): void
         {
             self::$calls[] = 'settle';
+            self::$settling === null || (self::$settling)();
             // The gateway does not change the order for a partial refund.
             if (self::$capture !== 'PARTIALLY_REFUNDED') {
                 $order->update_status(self::$capture === 'PENDING' ? 'on-hold' : 'processing');

@@ -423,6 +423,9 @@ function settle_ticket(WC_Order $order, string $id): bool
     try {
         $paypal = paypal_order($id);
         if ($paypal !== null && has_money($paypal)) {
+            // From now on, an older answer without the capture must not hide the money.
+            move_attempt($name, $asking, 'checking');
+            [$asking, $next] = ['checking', 'finished'];
             $current = fresh_order($order->get_id()) ?? throw new RuntimeException('The order is gone.');
             if ($current->has_status('trash')) {
                 wc_get_logger()->error('PayPal has money for an order in the trash. Check the payment, then restore the order or refund it.', ['source' => 'tresen', 'order' => $order->get_id()]);
@@ -437,7 +440,6 @@ function settle_ticket(WC_Order $order, string $id): bool
                     return false;
                 }
             }
-            $next = 'finished';
         } elseif ($reported && ($paypal === null || captures($paypal) === [])) {
             wc_get_logger()->error('PayPal reported a capture but does not show it. Check the payment and change the order status.', ['source' => 'tresen', 'order' => $order->get_id()]);
             return false;

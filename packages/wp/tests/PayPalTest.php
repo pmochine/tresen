@@ -557,6 +557,37 @@ final class PayPalTest extends TestCase
         self::assertSame('finished', ticket_state(self::ID));
     }
 
+    #[DataProvider('unbooked')]
+    public function test_remembers_the_money_that_paypal_showed_before_the_order_has_it(string $capture, bool $breaks): void
+    {
+        $this->capture();
+        $this->answer(new WP_Error('http_request_failed'));
+        $this->age(61);
+        PPCP::$status = 'COMPLETED';
+        PPCP::$capture = $capture;
+        $state = null;
+        PPCP::$settling = function () use (&$state, $breaks): void {
+            $state = ticket_state(self::ID);
+            $breaks && throw new RuntimeException('The gateway broke.');
+        };
+        self::assertSame(503, $this->call('confirm')->status);
+        // The server can also stop at this moment, and then nobody writes the result.
+        self::assertSame(['checking', 'finished'], [$state, ticket_state(self::ID)]);
+        // An old answer without the capture must not open the cart.
+        $this->age(61);
+        PPCP::$status = 'APPROVED';
+        PPCP::$capture = null;
+        self::assertSame(503, $this->call('cancel')->status);
+        self::assertSame('pending', Fake::$orders[7]->get_status());
+        self::assertInstanceOf(WP_Error::class, $this->capture());
+    }
+
+    public static function unbooked(): iterable
+    {
+        yield 'refunded in part' => ['PARTIALLY_REFUNDED', false];
+        yield 'the gateway breaks' => ['COMPLETED', true];
+    }
+
     public function test_a_declined_capture_opens_the_cart_again(): void
     {
         $this->capture();

@@ -11,6 +11,7 @@ test('orders with a bank transfer and still knows the order after a reload', asy
   await page.getByLabel('Bank transfer').check()
   await pay(page)
   await expect(result(page)).toHaveAttribute('data-state', 'awaiting-transfer')
+  await expect(result(page)).toBeFocused()
   await expect(page.getByTestId('transfer')).toContainText('as the reference')
   await page.reload()
   await expect(result(page)).toHaveAttribute('data-state', 'awaiting-transfer')
@@ -58,6 +59,8 @@ test('names the wrong postcode and keeps the address after a visit to the produc
   await page.getByLabel('Postcode').fill('1')
   await page.getByRole('button', { name: 'Continue' }).click()
   await expect(page.getByRole('main').getByRole('alert')).toContainText(/postcode/i)
+  await expect(page.getByLabel('Postcode')).toHaveAttribute('aria-invalid', 'true')
+  await expect(page.getByLabel('Postcode')).toBeFocused()
   await page.getByRole('link', { name: 'Tresen example shop' }).click()
   await page.getByRole('link', { name: 'Go to the checkout' }).click()
   await expect(page.getByLabel('City')).toHaveValue('Hamburg')
@@ -108,6 +111,7 @@ test('asks again if the total rose', async ({ page }) => {
   await pay(page)
   await expect(page.getByTestId('problem')).toContainText('The total changed')
   await expect(page.getByTestId('problem')).toBeInViewport()
+  await expect(page.getByTestId('problem')).toBeFocused()
   expect((await control({ price: { id: tea, value: '11.90' } })).orders).toHaveLength(before)
 })
 
@@ -253,4 +257,28 @@ test('says that the order stays valid if the cancellation came too late', async 
   await page.getByRole('button', { name: 'Cancel the payment' }).click()
   await expect(result(page)).toHaveAttribute('data-state', 'awaiting-transfer')
   await expect(page.getByTestId('kept')).toContainText('stays valid')
+})
+
+test('keeps the focus of the keyboard after each step', async ({ page }) => {
+  await page.goto('/')
+  const button = (name: string) => page.getByRole('button', { name })
+  await button('Add Tea').press('Enter')
+  await expect(page.getByTestId('quantity')).toHaveText('1')
+  await expect(button('Add Tea')).toBeFocused()
+  await button('One Tea more').focus()
+  for (const quantity of ['2', '3']) {
+    await page.keyboard.press('Enter')
+    await expect(page.getByTestId('quantity')).toHaveText(quantity)
+    await expect(button('One Tea more')).toBeEnabled()
+  }
+  await button('Remove').press('Enter')
+  await expect(page.getByRole('heading', { name: 'Cart' })).toBeFocused()
+
+  await toPayment(page)
+  await expect(page.locator('legend:focus')).toHaveText('1. Address')
+  await page.getByLabel('Express').press('Space')
+  await expect(page.getByTestId('summary')).toContainText('14.28')
+  await expect(page.getByLabel('Express')).toBeFocused()
+  await button('Change the address').press('Enter')
+  await expect(page.getByLabel('Email')).toBeFocused()
 })

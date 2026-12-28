@@ -1,6 +1,6 @@
 import { decodeHtmlEntities } from '@tresen/core'
 import { explain, formatGross, formatMinor, issuesOf } from 'tresen-example-shared/format'
-import { $, create, onOpen, say } from './page.js'
+import { $, create, keepFocus, onOpen, say } from './page.js'
 import { BACKEND, shop } from './shop.js'
 
 let products = []
@@ -11,35 +11,43 @@ onOpen('products', async () => {
   draw(shop.get())
 })
 
-function offer({ id, name, is_in_stock, prices }, locked) {
+/** During a change, a button does nothing. A disabled one would lose the focus of the keyboard. */
+function button(id, text, action, { ready = true, ...properties } = {}) {
+  const { cart: { pending }, checkout: { open } } = shop.get()
+  const idle = ready && !pending
+  return create('button', { id, ...properties, disabled: open, ariaDisabled: !idle, onclick: () => { if (idle) action() } }, text)
+}
+
+function offer({ id, name, is_in_stock, prices }) {
   const price = formatMinor(Number(prices.price), prices.currency_code, prices.currency_minor_unit)
   return create('li', {},
     create('strong', {}, name),
     create('span', {}, price),
-    is_in_stock ? create('button', { disabled: locked, onclick: () => shop.cart.add(id, 1) }, `Add ${name}`) : 'Sold out',
+    is_in_stock ? button(`add-${id}`, `Add ${name}`, () => shop.cart.add(id, 1)) : 'Sold out',
   )
 }
 
-function line({ key, name, quantity, total }, locked) {
+function line({ key, name, quantity, total }) {
   const title = decodeHtmlEntities(name)
   const change = (next) => () => shop.cart.update({ key, previous: quantity, quantity: next })
   return create('li', {},
     create('span', {}, title),
     create('span', { className: 'quantity' },
-      create('button', { ariaLabel: `One ${title} less`, disabled: locked || quantity < 2, onclick: change(quantity - 1) }, '−'),
+      button(`less-${key}`, '−', change(quantity - 1), { ariaLabel: `One ${title} less`, ready: quantity > 1 }),
       create('span', { data: { test: 'quantity' } }, String(quantity)),
-      create('button', { ariaLabel: `One ${title} more`, disabled: locked, onclick: change(quantity + 1) }, '+'),
+      button(`more-${key}`, '+', change(quantity + 1), { ariaLabel: `One ${title} more` }),
     ),
     create('span', {}, formatGross(total)),
-    create('button', { disabled: locked, onclick: () => shop.cart.remove({ key, previous: quantity }) }, 'Remove'),
+    button(`remove-${key}`, 'Remove', () => shop.cart.remove({ key, previous: quantity })),
   )
 }
 
-function draw({ cart: { cart, error, pending }, checkout: { open } }) {
+function draw({ cart: { cart, error }, checkout: { open } }) {
   const items = cart?.items ?? []
-  const locked = pending || open
-  $('offers').replaceChildren(...products.map((product) => offer(product, locked)))
-  $('lines').replaceChildren(...items.map((item) => line(item, locked)))
+  keepFocus(() => {
+    $('offers').replaceChildren(...products.map(offer))
+    $('lines').replaceChildren(...items.map(line))
+  }, $('cart-title'))
   $('locked').hidden = !open
   // Without an answer of the shop, nobody knows if the cart is empty.
   const unknown = Boolean(error && !cart)

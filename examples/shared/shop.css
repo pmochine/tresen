@@ -10,7 +10,7 @@ a { color: var(--accent); }
 button, .button { display: inline-block; min-height: 44px; padding: 8px 16px; border: 1px solid var(--accent); border-radius: 6px; background: #fff; color: var(--accent); font: inherit; text-decoration: none; cursor: pointer; }
 .pay, .button { background: var(--accent); color: #fff; }
 .pay { width: 100%; font-weight: 700; }
-button:disabled { opacity: .5; cursor: not-allowed; }
+button:disabled, button[aria-disabled=true] { opacity: .5; cursor: not-allowed; }
 ul { list-style: none; margin: 0; padding: 0; }
 li { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
 li > :first-child { flex: 1; }
@@ -19,6 +19,7 @@ fieldset { margin: 0 0 20px; padding: 16px; border: 1px solid var(--line); borde
 legend { font-weight: 700; color: var(--teal); padding: 0 6px; }
 label { display: block; margin-bottom: 12px; }
 label input:not([type=radio]) { display: block; width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid #8d877d; border-radius: 6px; font: inherit; }
+label input[aria-invalid=true] { border: 2px solid var(--accent); }
 .choice { display: flex; gap: 8px; align-items: center; }
 .card-field { padding: 14px 12px; border: 1px solid #8d877d; border-radius: 6px; margin-bottom: 12px; }
 td { padding: 4px 16px 4px 0; vertical-align: top; }

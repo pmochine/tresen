@@ -18,7 +18,7 @@
       <p>All prices include tax. Shipping is extra.</p>
       <p id="locked" class="notice" hidden>A payment is still open, so the cart is locked. <a href="/checkout">Go to the checkout</a></p>
       <ul id="offers"></ul>
-      <h2>Cart</h2>
+      <h2 id="cart-title" tabindex="-1">Cart</h2>
       <p id="cart-error" class="error" role="alert" hidden></p>
       <p id="cart-issues" class="error" role="alert" hidden></p>
       <p id="reload" hidden><button>Try again</button></p>
@@ -33,7 +33,7 @@
       <p id="issues" class="error" role="alert" data-test="issues" hidden></p>
       <p id="progress" class="notice" role="status" data-test="progress" hidden></p>
       <section id="unfinished" class="notice" data-test="unfinished" hidden>
-        <h2>Your payment is not finished</h2>
+        <h2 id="unfinished-title">Your payment is not finished</h2>
         <p>The cart stays locked until it is clear what happened to your payment. So you never pay twice.</p>
         <div class="actions">
           <button id="recover">Check again</button>
@@ -46,16 +46,16 @@
       <form id="form" hidden>
         <fieldset id="address-form">
           <legend>1. Address</legend>
-          <label>Email <input name="email" type="email" required autocomplete="email"></label>
+          <label>Email <input name="email" type="email" required aria-describedby="address-error" autocomplete="email"></label>
           <label>First name <input name="firstName" value="Test" required autocomplete="given-name"></label>
           <label>Last name <input name="lastName" value="Customer" required autocomplete="family-name"></label>
           <label>Street <input name="address1" value="Street 1" required autocomplete="address-line1"></label>
-          <label>Postcode <input name="postcode" value="10115" required autocomplete="postal-code"></label>
+          <label>Postcode <input name="postcode" value="10115" required aria-describedby="address-error" autocomplete="postal-code"></label>
           <label>City <input name="city" value="Berlin" required autocomplete="address-level2"></label>
-          <button>Continue</button>
+          <button id="continue">Continue</button>
         </fieldset>
         <fieldset id="address-saved" hidden>
-          <legend>1. Address</legend>
+          <legend id="saved-title" tabindex="-1">1. Address</legend>
           <p id="address-text"></p>
           <button type="button" id="change-address">Change the address</button>
         </fieldset>

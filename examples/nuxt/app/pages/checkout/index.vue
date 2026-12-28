@@ -2,6 +2,7 @@
 import { decodeHtmlEntities, type Outcome, type Result } from '@tresen/core'
 import { bankTransfer } from '@tresen/core/bacs'
 import { payPal } from '@tresen/core/paypal'
+import { reveal } from 'tresen-example-shared/focus'
 
 const { public: { tresen: { stripeKey } } } = useRuntimeConfig()
 const { cart, pending, error: cartError, refresh, customer: sendCustomer, shipping } = useTresenCart()
@@ -13,7 +14,9 @@ const saving = ref(false)
 // The items that the customer saw here. Another tab can change the cart at any time.
 const seen = ref('')
 const changed = ref(false)
-const alert = useTemplateRef('alert')
+const refused = computed(() => refusedField(cartError.value))
+const steps = useTemplateRef('steps')
+const vReveal = { mounted: reveal }
 // The state keeps the address when the customer goes back to the products and returns.
 const form = useState('address', () => ({ email: '', firstName: 'Test', lastName: 'Customer', address1: 'Street 1', postcode: '10115', city: 'Berlin' }))
 
@@ -34,8 +37,6 @@ const problem = computed(() => {
   if (outcome.value?.state === 'check-email') return 'We cannot find your order. Look at your email before you order again.'
   return ''
 })
-// The button is at the end of a long page, so the message can be outside the screen.
-watch(problem, (text) => { if (text) alert.value?.scrollIntoView({ block: 'center' }) }, { flush: 'post' })
 
 function customer() {
   const { email, ...name } = form.value
@@ -45,9 +46,17 @@ function customer() {
 
 async function saveAddress() {
   saving.value = true
-  addressSaved.value = (await sendCustomer(customer())).ok
+  const { ok } = await sendCustomer(customer())
   saving.value = false
   see()
+  await showAddress(ok, ok ? 'legend' : '[aria-invalid=true], button')
+}
+
+/** While the form saves, it is inert, and then it shows other fields. So the browser forgets the focus. */
+async function showAddress(saved: boolean, target: string) {
+  addressSaved.value = saved
+  await nextTick()
+  steps.value?.querySelector<HTMLElement>(target)?.focus()
 }
 
 function see() {
@@ -88,12 +97,12 @@ onMounted(async () => {
 
 <template>
   <h1>Checkout</h1>
-  <p v-if="problem" ref="alert" class="error" role="alert" data-test="problem">{{ problem }}</p>
+  <p v-if="problem" :key="problem" v-reveal class="error" role="alert" data-test="problem">{{ problem }}</p>
   <p v-if="issuesOf(cart)" class="error" role="alert" data-test="issues">{{ issuesOf(cart) }} <NuxtLink to="/">Change the cart</NuxtLink></p>
   <p v-if="progress" class="notice" role="status" data-test="progress">{{ progress }}</p>
 
   <section v-if="unfinished" class="notice" data-test="unfinished">
-    <h2>Your payment is not finished</h2>
+    <h2 v-reveal>Your payment is not finished</h2>
     <p>The cart stays locked until it is clear what happened to your payment. So you never pay twice.</p>
     <div class="actions">
       <button @click="async () => settle(await recover())">Check again</button>
@@ -107,29 +116,29 @@ onMounted(async () => {
 
   <WalletButtons v-if="stripeKey && cart?.items.length && !unfinished && !addressSaved" express :approve="payWithWallet" :inert="progress !== ''" />
 
-  <form v-show="cart?.items.length && !unfinished" :inert="progress !== '' || saving" @submit.prevent="addressSaved || saveAddress()">
+  <form ref="steps" v-show="cart?.items.length && !unfinished" :inert="progress !== '' || saving" @submit.prevent="addressSaved || saveAddress()">
     <fieldset v-if="addressSaved">
-      <legend>1. Address</legend>
+      <legend tabindex="-1">1. Address</legend>
       <p>{{ form.firstName }} {{ form.lastName }}<br>{{ form.address1 }}<br>{{ form.postcode }} {{ form.city }}<br>{{ form.email }}</p>
-      <button type="button" @click="addressSaved = false">Change the address</button>
+      <button type="button" @click="showAddress(false, 'input')">Change the address</button>
     </fieldset>
     <fieldset v-else>
-      <legend>1. Address</legend>
-      <label>Email <input v-model="form.email" type="email" required autocomplete="email"></label>
+      <legend tabindex="-1">1. Address</legend>
+      <label>Email <input v-model="form.email" type="email" required :aria-invalid="refused === 'email'" aria-describedby="address-error" autocomplete="email"></label>
       <label>First name <input v-model="form.firstName" required autocomplete="given-name"></label>
       <label>Last name <input v-model="form.lastName" required autocomplete="family-name"></label>
       <label>Street <input v-model="form.address1" required autocomplete="address-line1"></label>
-      <label>Postcode <input v-model="form.postcode" required autocomplete="postal-code"></label>
+      <label>Postcode <input v-model="form.postcode" required :aria-invalid="refused === 'postcode'" aria-describedby="address-error" autocomplete="postal-code"></label>
       <label>City <input v-model="form.city" required autocomplete="address-level2"></label>
-      <button :disabled="pending">Continue</button>
+      <button>Continue</button>
     </fieldset>
-    <p v-if="cartError" class="error" role="alert">{{ explain(cartError) }}</p>
+    <p v-if="cartError" id="address-error" class="error" role="alert">{{ explain(cartError) }}</p>
 
     <template v-if="addressSaved && cart">
       <fieldset v-if="cart.needsShipping">
         <legend>2. Shipping</legend>
         <label v-for="rate in cart.rates" :key="rate.id" class="choice">
-          <input type="radio" name="rate" :checked="rate.selected" :disabled="pending" @change="shipping(rate.packageId, rate.id)">
+          <input type="radio" name="rate" :checked="rate.selected" @change="shipping(rate.packageId, rate.id)">
           {{ rate.name }} ({{ formatGross(rate.cost) }})
         </label>
       </fieldset>

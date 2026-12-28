@@ -2,6 +2,7 @@
 
 import { useTresenOrder } from '@tresen/react'
 import { useEffect, useState } from 'react'
+import { reveal } from 'tresen-example-shared/focus'
 import { explain, formatMoney, keptNote, TITLES } from 'tresen-example-shared/format'
 import { useSite } from './site.tsx'
 
@@ -21,11 +22,11 @@ export function Complete() {
   if (loading) return <p role="status">We look for your order.</p>
   return (
     <>
-      {error && <p className="error" role="alert">{explain(error)}</p>}
+      {error && <p ref={reveal} className="error" role="alert">{explain(error)}</p>}
       {!error && !outcome && <p>This tab knows no order. If you ordered something, look at your email.</p>}
       {outcome && (
         <>
-          <h1 data-test="result" data-state={outcome.state}>{TITLES[outcome.state]}</h1>
+          <h1 ref={reveal} data-test="result" data-state={outcome.state}>{TITLES[outcome.state]}</h1>
           {keptNote(location.search, outcome.state) && <p className="notice" data-test="kept">{keptNote(location.search, outcome.state)}</p>}
           {'total' in outcome && (
             <dl>

@@ -39,6 +39,13 @@ const TEXTS: Record<string, string> = {
 /** WooCommerce names the wrong field, for example the postcode, only in the message of each address. */
 const FIELD_ERRORS = new Set(['rest_invalid_param', 'woocommerce_rest_invalid_address'])
 
+/** The field that the server refused. The server names it only in its text, so this works for a shop in English. */
+export function refusedField(error: TresenError | null): 'postcode' | 'email' | '' {
+  if (!error || !FIELD_ERRORS.has(error.code)) return ''
+  const text = explain(error)
+  return /postcode/i.test(text) ? 'postcode' : /email/i.test(text) ? 'email' : ''
+}
+
 export function explain(error: TresenError): string {
   const text = TEXTS[error.code]
   if (text !== undefined) return text

@@ -4,6 +4,7 @@
   "license": "MIT",
   "type": "module",
   "exports": {
+    "./focus": "./focus.ts",
     "./format": "./format.ts",
     "./shop.css": "./shop.css"
   },

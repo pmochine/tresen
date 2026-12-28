@@ -5,7 +5,8 @@ import { bankTransfer } from '@tresen/core/bacs'
 import { payPal } from '@tresen/core/paypal'
 import { useTresenCard, useTresenCart, useTresenCheckout, type WalletApproval } from '@tresen/react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { explain, formatGross, formatMoney, issuesOf } from 'tresen-example-shared/format'
+import { reveal } from 'tresen-example-shared/focus'
+import { explain, formatGross, formatMoney, issuesOf, refusedField } from 'tresen-example-shared/format'
 import { CardField, WalletButtons } from './payment-fields.tsx'
 import { useSite, type AddressForm } from './site.tsx'
 
@@ -44,18 +45,21 @@ export function Checkout() {
   // The items that the customer saw here. Another tab can change the cart at any time.
   const [seen, setSeen] = useState('')
   const [changed, setChanged] = useState(false)
-  const alert = useRef<HTMLParagraphElement>(null)
+  // Where the keyboard goes on after the form changed.
+  const [target, setTarget] = useState('')
+  const steps = useRef<HTMLFormElement>(null)
   const latestCart = useRef(cart)
   useEffect(() => { latestCart.current = cart })
 
   const progress = RUNNING[state] ?? ''
   const unfinished = open && !progress
+  const refused = refusedField(cartError)
   const filled = Boolean(cart?.items.length)
   // The result of an earlier try must not stay on the page while the next one runs.
   const problem = progress ? '' : changed ? explain({ kind: 'conflict', code: 'cart-changed' }) : problemOf(checkout)
 
-  // The button is at the end of a long page, so the message can be outside the screen.
-  useEffect(() => { if (problem) alert.current?.scrollIntoView({ block: 'center' }) }, [problem])
+  // While the form saves, it is inert, and then it shows other fields. So the browser forgets the focus.
+  useEffect(() => { if (target) steps.current?.querySelector<HTMLElement>(target)?.focus() }, [target])
 
   function customer() {
     const { email, ...name } = form
@@ -85,10 +89,12 @@ export function Checkout() {
     event.preventDefault()
     if (addressSaved) return
     setSaving(true)
+    setTarget('')
     const result = await sendCustomer(customer())
     setAddressSaved(result.ok)
     if (result.ok) setSeen(result.value.revision)
     setSaving(false)
+    setTarget(result.ok ? 'legend' : '[aria-invalid=true], button')
   }
 
   async function payWithWallet({ customer: walletCustomer, payment, reviewed }: WalletApproval) {
@@ -112,13 +118,13 @@ export function Checkout() {
   return (
     <>
       <h1>Checkout</h1>
-      {problem && <p ref={alert} className="error" role="alert" data-test="problem">{problem}</p>}
+      {problem && <p key={problem} ref={reveal} className="error" role="alert" data-test="problem">{problem}</p>}
       {issuesOf(cart) && <p className="error" role="alert" data-test="issues">{issuesOf(cart)} <Link href="/">Change the cart</Link></p>}
       {progress && <p className="notice" role="status" data-test="progress">{progress}</p>}
 
       {unfinished && (
         <section className="notice" data-test="unfinished">
-          <h2>Your payment is not finished</h2>
+          <h2 ref={reveal}>Your payment is not finished</h2>
           <p>The cart stays locked until it is clear what happened to your payment. So you never pay twice.</p>
           <div className="actions">
             <button onClick={async () => settle(await recover())}>Check again</button>
@@ -136,25 +142,25 @@ export function Checkout() {
       )}
 
       {/* The form stays on the page during a payment, because Stripe needs its card field until the end. */}
-      <form hidden={!filled || unfinished} inert={progress !== '' || saving} onSubmit={saveAddress}>
+      <form ref={steps} hidden={!filled || unfinished} inert={progress !== '' || saving} onSubmit={saveAddress}>
         <fieldset>
-          <legend>1. Address</legend>
+          <legend tabIndex={-1}>1. Address</legend>
           {addressSaved ? (
             <>
               <p>{form.firstName} {form.lastName}<br />{form.address1}<br />{form.postcode} {form.city}<br />{form.email}</p>
               {/* Without the keys, React turns this button into the other one during the click, and that sends the form. */}
-              <button key="change" type="button" onClick={() => setAddressSaved(false)}>Change the address</button>
+              <button key="change" type="button" onClick={() => { setAddressSaved(false); setTarget('input') }}>Change the address</button>
             </>
           ) : (
             <>
               {FIELDS.map(([name, label, autoComplete]) => (
-                <label key={name}>{label} <input type={name === 'email' ? 'email' : 'text'} required autoComplete={autoComplete} value={form[name]} onChange={(event) => setForm({ ...form, [name]: event.target.value })} /></label>
+                <label key={name}>{label} <input type={name === 'email' ? 'email' : 'text'} required aria-invalid={refused === name} aria-describedby={refused === name ? 'address-error' : undefined} autoComplete={autoComplete} value={form[name]} onChange={(event) => setForm({ ...form, [name]: event.target.value })} /></label>
               ))}
-              <button key="continue" type="submit" disabled={pending}>Continue</button>
+              <button key="continue" type="submit">Continue</button>
             </>
           )}
         </fieldset>
-        {cartError && <p className="error" role="alert">{explain(cartError)}</p>}
+        {cartError && <p id="address-error" className="error" role="alert">{explain(cartError)}</p>}
 
         {addressSaved && cart && (
           <>
@@ -163,7 +169,7 @@ export function Checkout() {
                 <legend>2. Shipping</legend>
                 {cart.rates.map((rate) => (
                   <label key={rate.id} className="choice">
-                    <input type="radio" name="rate" checked={rate.selected} disabled={pending} onChange={() => shipping(rate.packageId, rate.id)} />
+                    <input type="radio" name="rate" checked={rate.selected} onChange={() => shipping(rate.packageId, rate.id)} />
                     {rate.name} ({formatGross(rate.cost)})
                   </label>
                 ))}

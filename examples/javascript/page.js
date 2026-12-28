@@ -15,6 +15,13 @@ export function say(id, text) {
   $(id).hidden = !text
 }
 
+/** Draws new elements. The focus stays on the control with the same ID, or it goes to `next` if that is gone. */
+export function keepFocus(draw, next) {
+  const { id } = document.activeElement
+  draw()
+  if (id && document.activeElement.id !== id) ($(id) ?? next)?.focus()
+}
+
 const PAGES = { '/': 'products', '/checkout': 'checkout', '/checkout/complete': 'complete' }
 const openers = {}
 

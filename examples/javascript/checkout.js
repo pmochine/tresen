@@ -1,8 +1,9 @@
 import { createCard } from '@tresen/browser'
 import { decodeHtmlEntities } from '@tresen/core'
 import { bankTransfer } from '@tresen/core/bacs'
-import { explain, formatGross, formatMoney, issuesOf } from 'tresen-example-shared/format'
-import { $, create, go, onOpen, say } from './page.js'
+import { reveal } from 'tresen-example-shared/focus'
+import { explain, formatGross, formatMoney, issuesOf, refusedField } from 'tresen-example-shared/format'
+import { $, create, go, keepFocus, onOpen, say } from './page.js'
 import { shop } from './shop.js'
 
 const RUNNING = {
@@ -48,11 +49,11 @@ function problemOf({ outcome, error }) {
 
 const row = (name, value) => [create('dt', {}, name), create('dd', {}, value)]
 
-function drawOrder(cart, pending) {
-  $('rates').replaceChildren(...cart.rates.map(({ id, packageId, name, cost, selected }) => create('label', { className: 'choice' },
-    create('input', { type: 'radio', name: 'rate', checked: selected, disabled: pending, onchange: () => shop.cart.shipping(packageId, id) }),
+function drawOrder(cart) {
+  keepFocus(() => $('rates').replaceChildren(...cart.rates.map(({ id, packageId, name, cost, selected }) => create('label', { className: 'choice' },
+    create('input', { type: 'radio', id: `rate-${packageId}-${id}`, name: 'rate', checked: selected, onchange: () => shop.cart.shipping(packageId, id) }),
     `${name} (${formatGross(cost)})`,
-  )))
+  ))))
   $('summary').replaceChildren(
     ...cart.items.flatMap(({ quantity, name, subtotal }) => row(`${quantity} × ${decodeHtmlEntities(name)}`, formatGross(subtotal))),
     ...(cart.discount.net.amount ? row('Discount', `−${formatGross(cart.discount)}`) : []),
@@ -71,9 +72,10 @@ function draw() {
   say('progress', progress)
   say('problem', problem)
   say('issues', issuesOf(cart))
-  // The button is at the end of a long page, so the message can be outside the screen.
-  if (problem && fresh) $('problem').scrollIntoView({ block: 'center' })
+  if (problem && fresh) reveal($('problem'))
+  const stuck = unfinished && $('unfinished').hidden
   $('unfinished').hidden = !unfinished
+  if (stuck) reveal($('unfinished-title'))
   // Without an answer of the shop, nobody knows if the cart is empty.
   const unknown = Boolean(error && !cart) && !unfinished && !progress
   say('no-answer', unknown ? explain(error) : '')
@@ -84,11 +86,12 @@ function draw() {
   $('address-form').hidden = addressSaved
   $('address-saved').hidden = !addressSaved
   say('address-error', error ? explain(error) : '')
+  for (const name of ['email', 'postcode']) form[name].ariaInvalid = refusedField(error) === name
   $('payment').hidden = !addressSaved
   const byCard = form.method.value === 'stripe'
   $('card-box').hidden = !byCard
   $('pay').disabled = pending || (byCard && !card?.get().complete)
-  if (cart) drawOrder(cart, pending)
+  if (cart) drawOrder(cart)
 }
 
 form.addEventListener('submit', async (event) => {
@@ -105,11 +108,15 @@ form.addEventListener('submit', async (event) => {
   const { firstName, lastName, address1, postcode, city, email } = details.billing
   $('address-text').textContent = `${firstName} ${lastName}, ${address1}, ${postcode} ${city}, ${email}`
   draw()
+  // While the form saved, it was inert, so the browser forgot the focus.
+  const next = result.ok ? $('saved-title') : form.querySelector('[aria-invalid=true]') ?? $('continue')
+  next.focus()
 })
 
 $('change-address').addEventListener('click', () => {
   addressSaved = false
   draw()
+  form.email.focus()
 })
 
 $('pay').addEventListener('click', async () => {

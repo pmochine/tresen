@@ -354,6 +354,10 @@ export function createCheckout(
 
   return {
     submit: ({ customer, payment, reviewed }) => {
+      // JavaScript shops can still pass the old form without rates.
+      if (!Array.isArray(reviewed.rates)) {
+        return exclusive(async () => fail('validation', 'reviewed-rates-missing', { delivery: 'not-sent' }))
+      }
       // The page can change these objects while the checkout runs.
       const input = {
         customer: copyCustomer(customer), payment,

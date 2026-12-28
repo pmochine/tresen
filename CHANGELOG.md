@@ -7,7 +7,8 @@ The npm packages and the WordPress plugin always have the same version.
 - Fixed in the WordPress plugin: a second order was possible with a bank transfer or a free order. It needed a lost reply while the server still worked on the first order. Now the cart stays locked until that request ends, or for ten minutes if the server stopped it.
 - Fixed in the WordPress plugin: if Stripe reported another amount or currency for a card payment without 3D Secure, the order still counted as paid. Now the order goes on hold with a private note, and the merchant decides.
 - Fixed: if the merchant changed the payment method of an order and cancelled it, the cart opened again although its Stripe or PayPal payment was still open.
-- Fixed: an order could use a shipping rate that another tab chose at the same price. Now `submit()` asks again. `reviewed` also needs `rates`, so pass the whole cart.
+- **Breaking:** `reviewed` in `submit()` now needs `rates`, so pass the whole cart. Without them, `submit()` sends nothing and returns `reviewed-rates-missing`.
+- Fixed: an order could use a shipping rate that another tab chose at the same price. Now `submit()` asks again.
 - Fixed: in express mode, a late reply for an earlier address removed the state from the current shipping address.
 - Fixed: the wallet stayed `ready` after the cart changed to a total that Stripe cannot charge, and a click did nothing. Now it reports `unavailable` until the cart fits again.
 - Fixed: if the browser storage was full, the confirmation page could show an earlier order of the same tab.
@@ -18,7 +19,7 @@ The npm packages and the WordPress plugin always have the same version.
 - Fixed in the WordPress plugin: a customer who came back after 30 days could hear that a paid order was never placed. The plugin now remembers every checkout request that placed an order.
 - Fixed in the WordPress plugin: if PayPal captured another amount or currency, the order still counted as paid. Now the order goes on hold with a private note, and the merchant decides.
 - Fixed in the WordPress plugin: after an order was on hold because of other money and the merchant opened it again, a later payment or review could stay blocked.
-- Fixed: `submit()` sent a payment for an order that no longer needed one, or none for an order that now needed one. This happened if the cart changed at the same total just before the order. Now `submit()` asks again.
+- Fixed: `submit()` sent a payment for an order that no longer needed one, or none for an order that now needed one. Just before the order, the cart can change at the same total. Now `submit()` asks again.
 - Fixed: if the browser storage was full and the merchant changed an open card order to bank transfer, the confirmation page asked for a transfer although the card payment could still succeed. Now its state is `unknown`.
 - Fixed in the WordPress plugin: if an order of an online gateway other than Stripe card or PayPal failed or was cancelled, the cart opened although nobody had asked the provider. Now the result is `unknown`, and [the merchant must check the payment](docs/payments.md#other-online-gateways).
 

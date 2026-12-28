@@ -179,6 +179,19 @@ describe('submit', () => {
     expect(await attempt()).toBeUndefined()
   })
 
+  it('refuses a review without rates and sends nothing', async () => {
+    const { checkout, review, server, attempt } = setup()
+    const { revision, total } = await review()
+    for (const rates of [undefined, null, {}]) {
+      const reviewed = { revision, total, rates } as unknown as Cart
+      expect(await finished(checkout.submit({ customer, payment: bankTransfer(), reviewed }))).toEqual({
+        ok: false, error: { kind: 'validation', code: 'reviewed-rates-missing', delivery: 'not-sent' },
+      })
+    }
+    expect(server.posts).toEqual([])
+    expect(await attempt()).toBeUndefined()
+  })
+
   it('needs no gateway for a free order', async () => {
     const { submit, server } = setup()
     server.cart = { needs_payment: false, payment_methods: [] }

@@ -296,6 +296,27 @@ describe('express wallet', () => {
     expect(approve.mock.calls[0]?.[0].customer?.billing).toHaveProperty('state')
   })
 
+  it.each([
+    ['refused', 'DE-BE', 'BE'], ['accepted', 'BE', 'DE-BE'],
+  ])('ignores an outdated address that WooCommerce %s when it drops states', async (answer, current, outdated) => {
+    const refused: Result<Cart> = { ok: false, error: { kind: 'validation', code: 'rest_invalid_param' } }
+    const { change, click, confirm, destination, approve } = expressSetup()
+    const slow = deferred<Result<Cart>>()
+    destination.mockImplementation(async ({ state }) => state === outdated ? slow.promise : state === 'BE' ? refused : good(cartOf(2000)))
+    await click()
+    const older = change('shippingaddresschange', { state: outdated })
+    const newer = change('shippingaddresschange', { state: current })
+    await newer.done
+    expect(newer.event.resolve).toHaveBeenCalledOnce()
+    const questions = destination.mock.calls.length
+    slow.resolve(answer === 'refused' ? refused : good(cartOf(2000)))
+    await older.done
+    await confirm({ ...details, shippingAddress: { ...details.shippingAddress, address: { ...details.shippingAddress.address, state: current } } })
+    expect(approve.mock.calls[0]?.[0].customer?.shipping.state).toBe(answer === 'refused' ? 'DE-BE' : undefined)
+    // A second request for the old address would also quote the wrong place.
+    expect(destination).toHaveBeenCalledTimes(questions)
+  })
+
   it.each([{ needsShipping: false }, { packages: [] }, { packages: [0, 1] }, { rates: [] }])(
     'rejects a click for a cart without a usable shipping option (%j)', async (override) => {
       const { page, click, confirm, approve } = expressSetup()

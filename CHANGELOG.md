@@ -8,6 +8,7 @@ The npm packages and the WordPress plugin always have the same version.
 - Fixed in the WordPress plugin: if Stripe reported another amount or currency for a card payment without 3D Secure, the order still counted as paid. Now the order goes on hold with a private note, and the merchant decides.
 - Fixed: if the merchant changed the payment method of an order and cancelled it, the cart opened again although its Stripe or PayPal payment was still open.
 - Fixed: an order could use a shipping rate that another tab chose at the same price. Now `submit()` asks again. `reviewed` also needs `rates`, so pass the whole cart.
+- Fixed: in express mode, a late reply for an earlier address removed the state from the current shipping address.
 
 ## 0.1.0-alpha.1
 

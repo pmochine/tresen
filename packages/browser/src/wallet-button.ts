@@ -181,7 +181,7 @@ export function createWalletButton({ stripe, cart, approve, report, locale, elem
     update()
   }
 
-  async function changeShipping(event: ShippingChange, change: (cart: Cart) => Promise<Result<Cart>>) {
+  async function changeShipping(event: ShippingChange, change: (cart: Cart, isCurrent: () => boolean) => Promise<Result<Cart>>) {
     const active = sheet
     if (!active || failed) return event.reject()
     active.rejectChange?.()
@@ -199,7 +199,7 @@ export function createWalletButton({ stripe, cart, approve, report, locale, elem
     const timer = setTimeout(reject, 20_000)
     active.rejectChange = reject
     try {
-      const result = await change(active.cart)
+      const result = await change(active.cart, current)
       if (!current()) return
       // Shipping changes do not change the revision. A different one belongs to a different cart.
       if (!result.ok || result.value.revision !== active.cart.revision) return reject()
@@ -259,20 +259,25 @@ export function createWalletButton({ stripe, cart, approve, report, locale, elem
   })
   if (express) {
     /** Wallets shorten some postcodes until the payment. `submit()` still checks the full address. */
-    const findRates = async ({ country, state, postal_code: postcode, city }: ShippingAddressChange['address']) => {
+    const findRates = async (
+      { country, state, postal_code: postcode, city }: ShippingAddressChange['address'], isCurrent: () => boolean,
+    ) => {
       const refused = (result: Result<Cart>) => !result.ok && result.error.kind === 'validation'
       const full = await express.destination({ country, state, postcode, city })
+      // An outdated address must not change what the newer one found out.
+      if (!isCurrent()) return full
       // Another address in this country can have a state that WooCommerce knows.
       if (full.ok && state) refusedStates.delete(country)
       if (!refused(full)) return full
       if (state) {
         const stateless = await express.destination({ country, postcode, city })
+        if (!isCurrent()) return stateless
         if (stateless.ok) refusedStates.add(country)
         if (!refused(stateless)) return stateless
       }
       return express.destination({ country })
     }
-    button.on('shippingaddresschange', (event) => changeShipping(event, () => findRates(event.address)))
+    button.on('shippingaddresschange', (event) => changeShipping(event, (_cart, isCurrent) => findRates(event.address, isCurrent)))
     button.on('shippingratechange', (event) => changeShipping(event, (current) =>
       express.choose(current.packages[0]!, event.shippingRate.id)))
   }

@@ -288,6 +288,31 @@ describe('recovery', () => {
     expect(await control()).toHaveLength(before.length + 1)
   })
 
+  it.each(['hook-error', 'hook-death'])('finds the one order after a PHP error in a hook for its new status (%s)', async (fault) => {
+    const before = await control()
+    const { submit, open, storage, network } = await filled()
+    await control({ fault })
+    let arrived = () => {}
+    const placed = new Promise<void>((resolve) => { arrived = resolve })
+    network.intercept = async (method, path, send) => {
+      if (!isCheckout(method, path)) return send()
+      await send().catch(() => undefined)
+      arrived()
+      return new Promise<Response>(() => undefined)
+    }
+    void submit()
+    await placed
+    // The customer reloads the page before the reply arrives.
+    network.intercept = (_method, _path, send) => send()
+    await control({ fault: '' })
+    const reloaded = open()
+    expect(value(await reloaded.checkout.recover())?.state).toBe('awaiting-transfer')
+    expect((await storage.read())?.attempt).toBeUndefined()
+    expect(value(await reloaded.cart.get()).items).toEqual([])
+    expect(await reloaded.checkout.recover()).toEqual({ ok: true, value: null })
+    expect(await control()).toHaveLength(before.length + 1)
+  })
+
   it('forgets old attempts', async () => {
     const id = crypto.randomUUID()
     const { attempts } = await fixtureState()

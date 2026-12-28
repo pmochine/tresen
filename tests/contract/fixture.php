@@ -111,6 +111,16 @@ add_action('woocommerce_store_api_checkout_order_processed', static function ():
     }
 });
 
+// A hook of another plugin breaks after WooCommerce saved the new status of the order.
+add_action('woocommerce_order_status_on-hold', static function (): void {
+    match (get_option('tresen_fixture_fault')) {
+        'hook-error' => throw new Error('Fixture fault'),
+        // Nobody can catch this end, as after a lack of memory.
+        'hook-death' => exit,
+        default => null,
+    };
+});
+
 // One slow request: a hook of another plugin takes long before the payment starts. It goes on
 // when the test changes the fault.
 add_action('woocommerce_store_api_checkout_order_processed', static function (): void {

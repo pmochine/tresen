@@ -9,7 +9,17 @@ export const formatMoney = ({ amount, currency, minorUnit }: Money): string => f
 export const formatGross = ({ net, tax }: Amount): string =>
   formatMoney({ ...net, amount: (net.amount + tax.amount) as Money['amount'] })
 
+const NO_ANSWER = 'The shop did not answer. Look at your cart, and then try again.'
+const CART_GONE = 'Your old cart expired or belongs to another order now. Please look at the cart again.'
+
 const TEXTS: Record<string, string> = {
+  network: NO_ANSWER,
+  timeout: NO_ANSWER,
+  'cart-empty': 'Your cart was empty, so nothing was ordered.',
+  'cart-token-expired': CART_GONE,
+  'session-replaced': CART_GONE,
+  'quantity-changed': 'The cart changed in the meantime. Please look at it and try again.',
+  'item-missing': 'This item is no longer in the cart.',
   'cart-changed': 'Your cart changed in the meantime. Please look at it again and confirm once more.',
   'total-changed': 'The total changed. Please look at it again and confirm once more.',
   'plugin-too-old': 'The shop needs a newer checkout plugin. Your order was not sent.',
@@ -32,7 +42,7 @@ export function explain(error: TresenError): string {
   const text = TEXTS[error.code]
   if (text !== undefined) return text
   if (error.fields && FIELD_ERRORS.has(error.code)) return decodeHtmlEntities([...new Set(Object.values(error.fields))].join(' '))
-  return error.serverMessage === undefined ? `Something went wrong (${error.code}).` : decodeHtmlEntities(error.serverMessage)
+  return error.serverMessage === undefined ? 'Something went wrong. Look at your cart, and then try again.' : decodeHtmlEntities(error.serverMessage)
 }
 
 export const TITLES: Record<Outcome['state'], string> = {

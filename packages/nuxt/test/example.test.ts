@@ -15,6 +15,9 @@ it('shows server messages as decoded text and explains a damaged session', () =>
     fields: { billing_address: 'The postcode is not valid.', shipping_address: 'The postcode is not valid.' },
   })).toBe('The postcode is not valid.')
   expect(explain({ kind: 'session', code: 'session-damaged' })).toMatch(/saved checkout.*damaged/i)
+  for (const code of ['network', 'http-503', 'cart-empty', 'quantity-changed', 'cart-token-expired']) {
+    expect(explain({ kind: 'transport', code })).not.toContain(code)
+  }
 })
 
 it.each(['http', 'https'])('sets the example origin and return URL before starting the %s shop', (scheme) => {

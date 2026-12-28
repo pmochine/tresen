@@ -59,9 +59,10 @@ function register_paypal(?string $return_url): void
     add_action('http_api_debug', static function (mixed $response, string $context, string $class, array $arguments, string $url) use (&$captured): void {
         $capturing = captured_order($arguments, $url);
         $state = $capturing === null ? null : capture_state($response);
+        [, $id, $action] = [...paypal_path($url), null, null, null];
         // PayPal has the money. If the answer does not show the amount, nobody can compare it.
-        $money = captured_money($response) ?? ($state === 'finished' ? ['', ''] : null);
-        $id = paypal_path($url)[1] ?? null;
+        // An answer to "authorize" never shows a capture, because PayPal only reserves the money.
+        $money = captured_money($response) ?? ($state === 'finished' && $action === '/capture' ? ['', ''] : null);
         if ($id !== null && $money !== null) {
             $captured[$id] = $money;
         }

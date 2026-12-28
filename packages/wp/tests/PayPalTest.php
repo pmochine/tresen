@@ -487,6 +487,17 @@ final class PayPalTest extends TestCase
         yield 'no capture in the answer' => ['', '{"status":"COMPLETED"}', 'an unknown amount'];
     }
 
+    public function test_a_reservation_without_a_capture_is_no_other_money(): void
+    {
+        $url = str_replace('/capture', '/authorize', self::CAPTURE);
+        self::assertFalse($this->capture($url));
+        $this->answer(['status' => 201, 'body' => '{"status":"COMPLETED","purchase_units":[{"payments":{"authorizations":[{"status":"CREATED"}]}}]}'], $url);
+        self::assertSame('finished', ticket_state(self::ID));
+        // The gateway can capture the money of virtual products in the same request.
+        Fake::$orders[7]->payment_complete();
+        self::assertSame('processing', Fake::$orders[7]->get_status());
+    }
+
     public function test_compares_only_the_money_of_this_order(): void
     {
         $this->pay(['value' => '1.00', 'currency_code' => 'EUR']);

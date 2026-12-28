@@ -24,6 +24,7 @@ The npm packages and the WordPress plugin always have the same version.
 - Fixed in the WordPress plugin: if an order of an online gateway other than Stripe card or PayPal failed or was cancelled, the cart opened although nobody had asked the provider. Now the result is `unknown`, and [the merchant must check the payment](docs/payments.md#other-online-gateways).
 - Fixed: while an order was on its way, the cart buttons of the same tab still worked and did nothing. Now `open` is true from the click on `submit()`.
 - Fixed: after a lost reply to a cart change, the page showed the old quantity, and a second try added too much. Now it reads the cart again.
+- Fixed: if an order failed after the customer left the checkout, `recover()` removed the error before anybody saw it. Now the error stays until the next result.
 
 ## 0.1.0-alpha.1
 

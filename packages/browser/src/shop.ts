@@ -37,6 +37,10 @@ export const INITIAL_STATE: ShopState = {
   order: { outcome: null, error: null },
 }
 
+/** Tells if the last try ended without an order. The customer can have left the page before that. */
+const failedBefore = ({ outcome, error }: ShopState['checkout']): boolean =>
+  error !== null || (outcome !== null && ['failed', 'cancelled', 'check-email'].includes(outcome.state))
+
 export function createStore(browser: Browser | null) {
   const store = createObservable<ShopState>(INITIAL_STATE)
   let writes = 0
@@ -101,7 +105,10 @@ export function createStore(browser: Browser | null) {
     const [, result] = await Promise.all([remember, task()])
     // A second click must not replace the result of the first one.
     if (!result.ok && result.error.code === 'checkout-active') return result
-    change('checkout', { outcome: result.ok ? result.value : null, error: result.ok ? null : result.error })
+    // If nothing is open, recover() has no news, so an earlier failure must stay visible.
+    if (!result.ok || result.value !== null || !failedBefore(store.get().checkout)) {
+      change('checkout', { outcome: result.ok ? result.value : null, error: result.ok ? null : result.error })
+    }
     await sync()
     return result
   }

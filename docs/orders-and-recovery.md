@@ -62,7 +62,7 @@ If no step is running, offer `recover()` and `cancel()`. A running step has the 
 Never submit again to find out what happened.
 Do not watch `open` to trigger recovery. That can stop an order another tab is sending.
 
-When the checkout page opens, call `recover()`. It continues a payment that a reload interrupted. If there is none, the result has the value `null`.
+When the checkout page opens, call `recover()`. It continues a payment that a reload interrupted. If there is none, the result has the value `null`. Then `error` and `outcome` still show an earlier try that failed, because the customer can have left the page before the answer arrived. The next `submit()` replaces them.
 
 ## Handle errors
 

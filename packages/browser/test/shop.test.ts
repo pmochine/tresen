@@ -101,6 +101,23 @@ describe('shop', () => {
     expect(api.get).toHaveBeenCalledOnce()
   })
 
+  it('keeps the failure of an order if recover() finds nothing open', async () => {
+    const { shop, checkout } = setup()
+    checkout.submit.mockResolvedValueOnce(bad('http-500'))
+    await shop.checkout.submit(order())
+    await shop.checkout.recover()
+    expect(shop.get().checkout.error?.code).toBe('http-500')
+    checkout.submit.mockResolvedValueOnce(good({ state: 'failed' } as Outcome))
+    await shop.checkout.submit(order())
+    await shop.checkout.recover()
+    expect(shop.get().checkout).toMatchObject({ outcome: { state: 'failed' }, error: null })
+    // An order that was placed is on its own page and not a problem of the next checkout.
+    checkout.submit.mockResolvedValueOnce(good({ state: 'awaiting-transfer' } as Outcome))
+    await shop.checkout.submit(order())
+    await shop.checkout.recover()
+    expect(shop.get().checkout).toMatchObject({ outcome: null, error: null })
+  })
+
   it('keeps the result of the first click when a second one is refused', async () => {
     const { shop, checkout } = setup()
     await shop.checkout.submit(order())

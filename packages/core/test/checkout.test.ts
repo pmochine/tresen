@@ -938,6 +938,24 @@ describe('verify', () => {
       expect(attempt).toEqual(stored.attempt)
     })
 
+    it('asks for no transfer if the registry cannot read the order', async () => {
+      const { result, attempt } = await look(() => json({ state: 'missing', order: null }))
+      expect(result).toEqual({ ok: true, value: { state: 'unknown', orderId: 42 } })
+      expect(attempt).toEqual(stored.attempt)
+    })
+
+    it('asks for no transfer if nobody can read the session', async () => {
+      const { checkout, server, storage } = setup(stored)
+      server.order = status('on-hold', 'bacs')
+      storage.read = async () => { throw new Error('blocked') }
+      expect(await finished(checkout.verify(ref))).toEqual({ ok: true, value: { state: 'unknown', orderId: 42 } })
+    })
+
+    it('shows the order if the attempt never placed one', async () => {
+      const { result } = await look(() => json({ state: 'closed', order: null }))
+      expect(result).toMatchObject({ ok: true, value: { state: 'awaiting-transfer' } })
+    })
+
     it('shows another order as usual', async () => {
       const { result, attempt } = await look(() => json({ state: 'finished', order: { id: 43, key: 'k' } }))
       expect(result).toMatchObject({ ok: true, value: { state: 'awaiting-transfer' } })

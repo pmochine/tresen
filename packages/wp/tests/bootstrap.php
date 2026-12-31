@@ -24,6 +24,10 @@ final class Fake
     public static int $order_received = 0;
     public static int $decimals = 2;
     public static bool $admin = true;
+    /** The answer of the next request to GitHub. */
+    public static mixed $answer = null;
+    /** @var list<array{string, array<string, mixed>}> */
+    public static array $asked = [];
 
     public static function reset(): void
     {
@@ -33,6 +37,8 @@ final class Fake
         self::$order_received = 0;
         self::$decimals = 2;
         self::$admin = true;
+        self::$answer = null;
+        self::$asked = [];
         $_GET = [];
     }
 }
@@ -159,6 +165,14 @@ function wp_remote_retrieve_response_code(array $response): int { return $respon
 function wp_remote_retrieve_body(array $response): string { return $response['body']; }
 function is_wp_error(mixed $value): bool { return $value instanceof WP_Error; }
 
+/** @param array<string, mixed> $arguments */
+function wp_remote_get(string $url, array $arguments): mixed
+{
+    Fake::$asked[] = [$url, $arguments];
+    return Fake::$answer;
+}
+function wc_get_orders(array $query): array { return []; }
+
 /** @param array<string, mixed> $options */
 function register_rest_route(string $namespace, string $path, array $options): void { Fake::$routes[$namespace . $path] = $options; }
 function current_user_can(string $capability): bool { return Fake::$admin && $capability === 'manage_options'; }
@@ -195,6 +209,6 @@ function wc_get_container(): object
 function clean_post_cache(int $id): void {}
 function wc_get_price_decimals(): int { return Fake::$decimals; }
 
-foreach (['config', 'cors', 'returns', 'status', 'attempts', 'stripe', 'paypal', 'payments'] as $file) {
-    require_once dirname(__DIR__) . "/tresen/{$file}.php";
+foreach (['config', 'cors', 'returns', 'status', 'attempts', 'stripe', 'paypal', 'payments', 'updates', 'admin'] as $file) {
+    require_once dirname(__DIR__) . "/includes/{$file}.php";
 }

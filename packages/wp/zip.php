@@ -9,15 +9,16 @@ if (!is_dir($directory) && !mkdir($directory)) {
 }
 $name = "tresen-{$manifest['version']}.zip";
 $pluginFiles = [
-    'attempts.php', 'config.php', 'cors.php', 'payments.php', 'paypal.php', 'returns.php', 'status.php', 'stripe.php',
+    'admin.php', 'attempts.php', 'config.php', 'cors.php', 'payments.php', 'paypal.php', 'returns.php', 'status.php', 'stripe.php', 'updates.php',
 ];
-$actual = array_values(array_diff(scandir(__DIR__ . '/tresen'), ['.', '..']));
+$actual = array_values(array_diff(scandir(__DIR__ . '/includes'), ['.', '..']));
 if ($actual !== $pluginFiles) {
     throw new RuntimeException('Unexpected plugin contents: ' . implode(', ', $actual));
 }
-$expected = ['tresen.php', 'tresen/LICENSE'];
+// WordPress installs a ZIP only if everything is in one directory.
+$expected = ['tresen/tresen.php', 'tresen/LICENSE'];
 foreach ($pluginFiles as $file) {
-    $expected[] = "tresen/$file";
+    $expected[] = "tresen/includes/$file";
 }
 
 $temp = tempnam($directory, 'tresen-');
@@ -27,7 +28,7 @@ try {
         throw new RuntimeException('Cannot create ZIP.');
     }
     foreach ($expected as $entry) {
-        $source = $entry === 'tresen/LICENSE' ? 'LICENSE' : $entry;
+        $source = substr($entry, strlen('tresen/'));
         $path = __DIR__ . '/' . $source;
         if (!is_file($path) || is_link($path) || !$zip->addFile($path, $entry)) {
             throw new RuntimeException("Unexpected or invalid file: $source");

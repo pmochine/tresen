@@ -2,6 +2,13 @@
 
 The npm packages and the WordPress plugin always have the same version.
 
+## 0.2.0
+
+- **Breaking for the WordPress plugin:** it is now a normal plugin and no longer a must-use plugin. [Move from version 0.1.0](packages/wp/README.md#move-from-version-010) before you use this version.
+- New in the WordPress plugin: WordPress shows new versions of Tresen on its plugin page.
+- New in the WordPress plugin: the page **WooCommerce > Tresen** shows if the setup is complete and which order came last through Tresen.
+- The npm packages did not change. The protocol between the plugin and the packages stays the same, so packages of version 0.1.0 also work with this plugin.
+
 ## 0.1.0
 
 - Fixed in the WordPress plugin: a second order was possible with a bank transfer or a free order. It needed a lost reply while the server still worked on the first order. Now the cart stays locked until that request ends, or for ten minutes if the server stopped it.

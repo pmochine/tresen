@@ -26,8 +26,8 @@ shop_origin="${shop_origin:-http://localhost:3000}"
 options=(
   --network "$NAME"
   --volume "$NAME:/var/www/html"
-  --volume "$HERE/../../packages/wp/tresen.php:$CONTENT/mu-plugins/tresen.php:ro"
-  --volume "$HERE/../../packages/wp/tresen:$CONTENT/mu-plugins/tresen:ro"
+  --volume "$HERE/../../packages/wp/tresen.php:$CONTENT/plugins/tresen/tresen.php:ro"
+  --volume "$HERE/../../packages/wp/includes:$CONTENT/plugins/tresen/includes:ro"
   --volume "$HERE/fixture.php:$CONTENT/mu-plugins/tresen-fixture.php:ro"
   --volume "$HERE/stripe-fake.php:$CONTENT/mu-plugins/tresen-stripe-fake.php:ro"
   --volume "$HERE/setup.php:/fixtures/setup.php:ro"
@@ -78,7 +78,7 @@ start_shop() {
   docker run --detach --quiet --name "$NAME-wp" --publish 127.0.0.1:8787:80 "${options[@]}" "$WP_IMAGE" >/dev/null
   wait_for docker exec "$NAME-wp" test -f /var/www/html/wp-config.php
   # Docker creates the parent directories of the mounted files as root.
-  docker exec "$NAME-wp" chown www-data:www-data "$CONTENT" "$CONTENT/mu-plugins"
+  docker exec "$NAME-wp" chown www-data:www-data "$CONTENT" "$CONTENT/mu-plugins" "$CONTENT/plugins"
 
   wp core install --url=http://localhost:8787 --title=Contract --admin_user=admin \
     --admin_password="$(openssl rand -hex 16)" --admin_email=admin@example.com --skip-email
@@ -87,6 +87,7 @@ start_shop() {
   wp plugin list >/dev/null
   wp plugin install woocommerce-gateway-stripe --version="$STRIPE_VERSION" --activate
   wp plugin is-active woocommerce-gateway-stripe
+  wp plugin activate tresen
   # There is no copy of the PayPal API, so the plugin runs only with the keys of a sandbox app.
   if [ -n "${PAYPAL_SANDBOX_CLIENT_ID:-}" ]; then
     wp plugin install woocommerce-paypal-payments --version="$PAYPAL_VERSION" --activate

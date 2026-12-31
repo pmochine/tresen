@@ -25,7 +25,7 @@ jobs:
           for name in core browser react nuxt wp; do
             test "v$(jq -r .version "packages/$name/package.json")" = "$GITHUB_REF_NAME"
           done
-          grep -qF "'${GITHUB_REF_NAME#v}'" packages/wp/tresen/status.php
+          grep -qF "'${GITHUB_REF_NAME#v}'" packages/wp/includes/status.php
           grep -qxF " * Version: ${GITHUB_REF_NAME#v}" packages/wp/tresen.php
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -45,7 +45,7 @@ jobs:
           done
           pnpm zip:wp
           awk -v heading="## ${GITHUB_REF_NAME#v}" '$0 == heading { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md |
-            sed -E "s#\]\((docs/|README\.md)#](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/\1#g" > dist/notes.md
+            sed -E "s#\]\((docs/|packages/|README\.md)#](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/\1#g" > dist/notes.md
           grep -q '^- ' dist/notes.md
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

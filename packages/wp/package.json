@@ -1,7 +1,7 @@
 {
   "name": "@tresen/wp",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "WordPress plugin for the Tresen headless checkout for WooCommerce",
   "license": "MIT",
   "repository": {

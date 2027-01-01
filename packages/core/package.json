@@ -1,6 +1,6 @@
 {
   "name": "@tresen/core",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Framework-independent headless checkout core for WooCommerce",
   "keywords": ["woocommerce", "headless", "checkout", "cart"],
   "homepage": "https://github.com/pmochine/tresen#readme",

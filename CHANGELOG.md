@@ -2,10 +2,11 @@
 
 The npm packages and the WordPress plugin always have the same version.
 
-## Unreleased
+## 0.2.1
 
 - New in the WordPress plugin: a German translation for the plugin page, **WooCommerce > Tresen**, the messages for administrators and the private order notes.
 - The description on the plugin page now says what Tresen does for a shop.
+- The npm packages did not change, and the protocol stays the same.
 
 ## 0.2.0
 

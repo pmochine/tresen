@@ -6,7 +6,7 @@ The WordPress part of Tresen. It needs WooCommerce 11.3.1 or newer and PHP 8.2 o
 
 The plugin is a normal WordPress plugin and ships as a ZIP.
 
-1. Download `tresen-0.2.0.zip` from [the release on GitHub](https://github.com/pmochine/tresen/releases/tag/v0.2.0).
+1. Download `tresen-0.2.1.zip` from [the release on GitHub](https://github.com/pmochine/tresen/releases/tag/v0.2.1).
    To build it yourself, run `pnpm zip:wp` in the repository with the PHP ZIP extension enabled.
 2. In WordPress, open **Plugins > Add Plugin > Upload Plugin**. Upload the ZIP and activate Tresen.
    WooCommerce must be active first.

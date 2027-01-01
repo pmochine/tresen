@@ -23,6 +23,11 @@ Use HTTPS outside local development.
 
 Then open **WooCommerce > Tresen**. This page shows if the setup is complete and which order came last through Tresen.
 
+## Languages
+
+The plugin speaks English and German. WordPress picks the language of your site or of your profile.
+To add a language, copy `languages/tresen-de_DE.l10n.php`, translate the texts on the right, and add the file to `zip.php`.
+
 ## Update
 
 WordPress shows a new version on its plugin page, like for every other plugin. To find it, WordPress asks GitHub about twice a day. The request does not contain the address of your site.

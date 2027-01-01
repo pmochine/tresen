@@ -223,9 +223,9 @@ function hold_other_money(WC_Order $order, object $charge): void
     if ($amount === $expected && $reported === strtoupper($currency)) {
         return;
     }
-    $money = is_int($amount) && $reported !== '' ? WC_Stripe_Helper::get_woocommerce_amount_from_stripe_amount($amount, $reported) . " {$reported}" : 'an unknown amount';
+    $money = is_int($amount) && $reported !== '' ? WC_Stripe_Helper::get_woocommerce_amount_from_stripe_amount($amount, $reported) . " {$reported}" : __('an unknown amount', 'tresen');
     $total = WC_Stripe_Helper::get_woocommerce_amount_from_stripe_amount($expected, $currency) . " {$currency}";
-    $reserved = ($charge->captured ?? false) ? '' : ' The money is only reserved, and this step captures the order total.';
+    $reserved = ($charge->captured ?? false) ? '' : ' ' . __('The money is only reserved, and this step captures the order total.', 'tresen');
     hold_order($order, 'Stripe', $money, $total, $reserved);
 }
 

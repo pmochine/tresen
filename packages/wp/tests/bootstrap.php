@@ -176,6 +176,8 @@ function wc_get_orders(array $query): array { return []; }
 /** @param array<string, mixed> $options */
 function register_rest_route(string $namespace, string $path, array $options): void { Fake::$routes[$namespace . $path] = $options; }
 function current_user_can(string $capability): bool { return Fake::$admin && $capability === 'manage_options'; }
+function __(string $text, string $domain): string { return $text; }
+function esc_html__(string $text, string $domain): string { return esc_html($text); }
 function esc_html(string $text): string { return htmlspecialchars($text, ENT_QUOTES); }
 function is_order_received_page(): bool { return Fake::$received_page; }
 function get_query_var(string $name): mixed { return $name === 'order-received' ? Fake::$order_received : ''; }

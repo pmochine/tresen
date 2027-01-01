@@ -76,7 +76,13 @@ function is_harmless(WC_Order $order): bool
 /** The payment provider has other money than the order asks for, so the merchant must look at the payment. */
 function hold_order(WC_Order $order, string $provider, string $money, string $total, string $reserved = ''): void
 {
-    $order->add_order_note("Tresen: {$provider} reports {$money}, but this order asks for {$total}. Check the payment at {$provider}. To accept the order, change its status to \"Processing\".{$reserved}");
+    $order->add_order_note(sprintf(
+        /* translators: 1: payment provider, 2: amount that the provider reports, 3: amount of the order */
+        __('Tresen: %1$s reports %2$s, but this order asks for %3$s. Check the payment at %1$s. To accept the order, change its status to "Processing".', 'tresen'),
+        $provider,
+        $money,
+        $total,
+    ) . $reserved);
     $order->update_meta_data(HELD_META, 'yes');
     $order->update_status('on-hold');
 }

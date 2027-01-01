@@ -28,6 +28,7 @@ options=(
   --volume "$NAME:/var/www/html"
   --volume "$HERE/../../packages/wp/tresen.php:$CONTENT/plugins/tresen/tresen.php:ro"
   --volume "$HERE/../../packages/wp/includes:$CONTENT/plugins/tresen/includes:ro"
+  --volume "$HERE/../../packages/wp/languages:$CONTENT/plugins/tresen/languages:ro"
   --volume "$HERE/fixture.php:$CONTENT/mu-plugins/tresen-fixture.php:ro"
   --volume "$HERE/stripe-fake.php:$CONTENT/mu-plugins/tresen-stripe-fake.php:ro"
   --volume "$HERE/setup.php:/fixtures/setup.php:ro"

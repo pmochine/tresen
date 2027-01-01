@@ -312,7 +312,7 @@ function hold_other_capture(WC_Order $order, string $value, string $currency): b
     if ($money !== null && $money === $total) {
         return false;
     }
-    hold_order($order, 'PayPal', $money ?? 'an unknown amount', $total ?? 'an unknown amount');
+    hold_order($order, 'PayPal', $money ?? __('an unknown amount', 'tresen'), $total ?? __('an unknown amount', 'tresen'));
     return true;
 }
 

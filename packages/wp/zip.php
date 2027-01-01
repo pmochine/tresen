@@ -15,10 +15,18 @@ $actual = array_values(array_diff(scandir(__DIR__ . '/includes'), ['.', '..']));
 if ($actual !== $pluginFiles) {
     throw new RuntimeException('Unexpected plugin contents: ' . implode(', ', $actual));
 }
+$languages = ['de_DE.l10n.php', 'de_DE_formal.l10n.php'];
+$actual = array_values(array_diff(scandir(__DIR__ . '/languages'), ['.', '..']));
+if ($actual !== array_map(static fn(string $file): string => "tresen-$file", $languages)) {
+    throw new RuntimeException('Unexpected translations: ' . implode(', ', $actual));
+}
 // WordPress installs a ZIP only if everything is in one directory.
 $expected = ['tresen/tresen.php', 'tresen/LICENSE'];
 foreach ($pluginFiles as $file) {
     $expected[] = "tresen/includes/$file";
+}
+foreach ($languages as $file) {
+    $expected[] = "tresen/languages/tresen-$file";
 }
 
 $temp = tempnam($directory, 'tresen-');

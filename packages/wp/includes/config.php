@@ -8,7 +8,8 @@ const MINIMUM_WOOCOMMERCE = '11.3.1';
 
 /**
  * Reads TRESEN_ORIGINS and TRESEN_RETURN_URL from wp-config.php.
- * An invalid value turns off its feature and adds a problem for the administrator.
+ * An invalid value turns off its feature and adds its name to the problems.
+ * The texts for them come later, because WordPress cannot translate before the hook "init".
  *
  * @return array{origins: list<string>, return_url: ?string, problems: list<string>}
  */
@@ -19,11 +20,11 @@ function read_config(): array
     $problems = [];
 
     if (!is_array($origins) || $origins === [] || array_filter($origins, is_origin(...)) !== $origins) {
-        $problems[] = 'TRESEN_ORIGINS must be an array of exact origins, for example [\'https://shop.example\']. Your shop cannot start a cart and customers stay on the WordPress page after a payment until you correct it.';
+        $problems[] = 'TRESEN_ORIGINS';
         $origins = [];
     }
     if (!is_return_url($return_url)) {
-        $problems[] = 'TRESEN_RETURN_URL must be a full HTTPS address without a fragment, for example \'https://shop.example/checkout/complete\'. Customers stay on the WordPress page after a payment until you correct it.';
+        $problems[] = 'TRESEN_RETURN_URL';
         $return_url = null;
     }
 
@@ -81,12 +82,22 @@ function register_diagnostics(array $problems): void
         }
         $version = woocommerce_version();
         if ($version === null || version_compare($version, MINIMUM_WOOCOMMERCE, '<')) {
-            $problems[] = 'Tresen needs WooCommerce ' . MINIMUM_WOOCOMMERCE . ' or newer. The checkout stays closed until you install it.';
+            /* translators: %s: version number */
+            $problems[] = sprintf(__('Tresen needs WooCommerce %s or newer. The checkout stays closed until you install it.', 'tresen'), MINIMUM_WOOCOMMERCE);
         }
         foreach ($problems as $problem) {
-            printf('<div class="notice notice-error"><p>Tresen: %s</p></div>', esc_html($problem));
+            printf('<div class="notice notice-error"><p>Tresen: %s</p></div>', esc_html(problem_text($problem)));
         }
     });
+}
+
+function problem_text(string $problem): string
+{
+    return match ($problem) {
+        'TRESEN_ORIGINS' => __('TRESEN_ORIGINS must be an array of exact origins, for example [\'https://shop.example\']. Your shop cannot start a cart and customers stay on the WordPress page after a payment until you correct it.', 'tresen'),
+        'TRESEN_RETURN_URL' => __('TRESEN_RETURN_URL must be a full HTTPS address without a fragment, for example \'https://shop.example/checkout/complete\'. Customers stay on the WordPress page after a payment until you correct it.', 'tresen'),
+        default => $problem,
+    };
 }
 
 /** WooCommerce loads after this file, so call this only inside a hook. */

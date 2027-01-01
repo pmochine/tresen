@@ -35,15 +35,17 @@ function register_updates(): void
 }
 
 /**
- * Returns null if GitHub does not answer or the release has no plugin, so WordPress shows no update.
+ * Reads update.json, which the release workflow adds to every release.
+ * The API of GitHub allows only 60 requests per hour and IP address, and shops on shared hosting share that address.
+ * Returns null if GitHub does not answer or the file is not usable, so WordPress shows no update.
  *
  * @return array{slug: string, version: string, url: string, package: string, requires_php: string, notes: string}|null
  */
 function latest_release(): ?array
 {
-    $response = wp_remote_get('https://api.github.com/repos/' . REPOSITORY . '/releases/latest', [
+    $page = 'https://github.com/' . REPOSITORY . '/releases';
+    $response = wp_remote_get("{$page}/latest/download/update.json", [
         'timeout' => 5,
-        'headers' => ['Accept' => 'application/vnd.github+json'],
         // By default, WordPress sends the address of the site.
         'user-agent' => 'Tresen/' . PLUGIN_VERSION,
     ]);
@@ -51,22 +53,18 @@ function latest_release(): ?array
         return null;
     }
     $release = json_decode(wp_remote_retrieve_body($response), true);
-    $tag = is_array($release) ? $release['tag_name'] ?? null : null;
-    if (!is_string($tag) || preg_match('/^v(\d+\.\d+\.\d+)$/D', $tag, $parts) !== 1) {
-        return null;
-    }
-    $version = $parts[1];
-    $page = 'https://github.com/' . REPOSITORY . '/releases';
-    $package = "{$page}/download/{$tag}/tresen-{$version}.zip";
-    if (!in_array($package, array_column($release['assets'] ?? [], 'browser_download_url'), true)) {
+    $version = is_array($release) ? $release['version'] ?? null : null;
+    $php = is_array($release) ? $release['requires_php'] ?? null : null;
+    if (!is_string($version) || preg_match('/^\d+\.\d+\.\d+$/D', $version) !== 1
+        || !is_string($php) || preg_match('/^\d+\.\d+$/D', $php) !== 1) {
         return null;
     }
     return [
         'slug' => 'tresen',
         'version' => $version,
-        'url' => "{$page}/tag/{$tag}",
-        'package' => $package,
-        'requires_php' => '8.2',
-        'notes' => is_string($release['body'] ?? null) ? $release['body'] : '',
+        'url' => "{$page}/tag/v{$version}",
+        'package' => "{$page}/download/v{$version}/tresen-{$version}.zip",
+        'requires_php' => $php,
+        'notes' => is_string($release['notes'] ?? null) ? $release['notes'] : '',
     ];
 }

@@ -3,7 +3,7 @@
  * Plugin Name: Tresen
  * Plugin URI: https://github.com/pmochine/tresen
  * Description: Connects your own shop front end to the WooCommerce checkout. Brings customers back to your shop after they pay and prevents duplicate orders.
- * Version: 0.2.1
+ * Version: 0.2.2
  * Requires PHP: 8.2
  * Requires Plugins: woocommerce
  * License: MIT

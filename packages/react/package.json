@@ -1,6 +1,6 @@
 {
   "name": "@tresen/react",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "React hooks for Tresen, a headless checkout for WooCommerce. For Next.js, TanStack Start and other React apps",
   "keywords": ["woocommerce", "headless", "checkout", "cart", "react", "nextjs", "tanstack-start", "stripe", "paypal"],
   "homepage": "https://github.com/pmochine/tresen#readme",

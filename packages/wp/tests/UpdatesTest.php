@@ -21,9 +21,9 @@ final class UpdatesTest extends TestCase
     private static function release(array $changes = [], int $status = 200): void
     {
         Fake::$answer = ['status' => $status, 'body' => (string) json_encode([
-            'tag_name' => 'v9.1.0',
-            'body' => '- Fixed: <b>one</b>',
-            'assets' => [['browser_download_url' => self::ZIP]],
+            'version' => '9.1.0',
+            'requires_php' => '8.4',
+            'notes' => '- Fixed: <b>one</b>',
             ...$changes,
         ])];
     }
@@ -39,6 +39,8 @@ final class UpdatesTest extends TestCase
         $update = self::update();
         self::assertSame('9.1.0', $update['version']);
         self::assertSame(self::ZIP, $update['package']);
+        self::assertSame('8.4', $update['requires_php']);
+        self::assertSame('https://github.com/pmochine/tresen/releases/latest/download/update.json', Fake::$asked[0][0]);
         self::assertStringNotContainsString('http', Fake::$asked[0][1]['user-agent']);
     }
 
@@ -52,11 +54,11 @@ final class UpdatesTest extends TestCase
     /** @return iterable<string, array{array<string, mixed>, int}> */
     public static function unusable(): iterable
     {
-        yield 'rate limit' => [[], 403];
-        yield 'no ZIP' => [['assets' => []], 200];
-        yield 'ZIP from another place' => [['assets' => [['browser_download_url' => 'https://evil.example/tresen-9.1.0.zip']]], 200];
-        yield 'other tag' => [['tag_name' => 'latest'], 200];
-        yield 'no tag' => [['tag_name' => null], 200];
+        yield 'no file' => [[], 404];
+        yield 'other version' => [['version' => 'latest'], 200];
+        yield 'address as version' => [['version' => '9.1.0/../../evil'], 200];
+        yield 'no version' => [['version' => null], 200];
+        yield 'no PHP version' => [['requires_php' => null], 200];
     }
 
     /** @param array<string, mixed> $changes */

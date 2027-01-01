@@ -47,6 +47,11 @@ jobs:
           awk -v heading="## ${GITHUB_REF_NAME#v}" '$0 == heading { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md |
             sed -E "s#\]\((docs/|packages/|README\.md)#](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/\1#g" > dist/notes.md
           grep -q '^- ' dist/notes.md
+          # The plugin reads this file in every shop, see packages/wp/includes/updates.php.
+          jq -n --arg version "${GITHUB_REF_NAME#v}" --rawfile notes dist/notes.md \
+            --arg php "$(sed -nE 's/^ \* Requires PHP: ([0-9]+\.[0-9]+)$/\1/p' packages/wp/tresen.php)" \
+            '{version: $version, requires_php: ($php | select(. != "")), notes: $notes}' > dist/update.json
+          test -s dist/update.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
@@ -91,6 +96,6 @@ jobs:
         with:
           name: release
           path: dist
-      - run: gh release create "$GITHUB_REF_NAME" "dist/tresen-${GITHUB_REF_NAME#v}.zip" --repo "$GITHUB_REPOSITORY" --verify-tag --title "${GITHUB_REF_NAME#v}" --notes-file dist/notes.md
+      - run: gh release create "$GITHUB_REF_NAME" "dist/tresen-${GITHUB_REF_NAME#v}.zip" dist/update.json --repo "$GITHUB_REPOSITORY" --verify-tag --title "${GITHUB_REF_NAME#v}" --notes-file dist/notes.md
         env:
           GH_TOKEN: ${{ github.token }}

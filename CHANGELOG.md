@@ -2,6 +2,12 @@
 
 The npm packages and the WordPress plugin always have the same version.
 
+## 0.2.2
+
+- Fixed in the WordPress plugin: on shared hosting, WordPress often did not show a new version of Tresen. GitHub allows only 60 API requests per hour and IP address, and many sites share one address there. Now the plugin reads a file of the release, which does not count toward that limit.
+- If your shop has an older version and WordPress does not show this one, upload the ZIP of this release by hand.
+- The npm packages did not change, and the protocol stays the same.
+
 ## 0.2.1
 
 - New in the WordPress plugin: a German translation for the plugin page, **WooCommerce > Tresen**, the messages for administrators and the private order notes.
